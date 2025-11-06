@@ -4,9 +4,9 @@ from .models import Department, CompanySettings
 
 @admin.register(Department)
 class DepartmentAdmin(admin.ModelAdmin):
-    list_display = ['name', 'code', 'manager', 'active', 'created_at']
+    list_display = ['name', 'shortcut', 'code', 'manager', 'active', 'created_at']
     list_filter = ['active', 'created_at']
-    search_fields = ['name', 'code']
+    search_fields = ['name', 'code', 'shortcut']
     ordering = ['name']
 
 

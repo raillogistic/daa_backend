@@ -550,7 +550,8 @@ class PurchaseOrder(ConcurrentTransitionMixin, models.Model):
         """Get total from all lines (before order-level discount and TVA)"""
         total = Decimal('0')
         for line in self.lines.all():
-            total += line.get_line_total_with_tva()
+            # Sum line totals BEFORE TVA (HT only)
+            total += line.get_line_total_before_tva()
         return total
 
     def get_total_before_tva(self):
@@ -560,10 +561,16 @@ class PurchaseOrder(ConcurrentTransitionMixin, models.Model):
         return base_amount - discount
 
     def get_order_tva_amount(self):
-        """Calculate TVA amount for the entire order (19%)"""
+        """Calculate TVA amount for the entire order by summing TVA from all lines"""
+        # If order-level TVA is disabled, return 0 regardless of line TVA settings
         if not self.tva_enabled:
             return Decimal('0')
-        return self.get_total_before_tva() * Decimal('0.19')
+        # If order-level TVA is enabled, sum TVA from all lines
+        # Each line checks its own tva_enabled flag
+        total_tva = Decimal('0')
+        for line in self.lines.all():
+            total_tva += line.get_line_tva_amount()
+        return total_tva
 
     def get_total_amount(self):
         """Calculate final total amount including order-level discount and TVA"""

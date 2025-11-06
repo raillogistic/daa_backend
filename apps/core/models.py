@@ -10,6 +10,7 @@ class Department(models.Model):
     """Department with manager assignment"""
     name = models.CharField(max_length=200, verbose_name=_("Nom du département"))
     code = models.CharField(max_length=50, unique=True, verbose_name=_("Code"))
+    shortcut = models.CharField(max_length=50, blank=True, null=True, verbose_name=_("Raccourci"), help_text=_("Abréviation du département (ex: DSI)"))
     manager = models.ForeignKey(
         settings.AUTH_USER_MODEL, 
         on_delete=models.SET_NULL, 

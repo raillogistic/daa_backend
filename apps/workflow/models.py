@@ -1,0 +1,361 @@
+from django.db import models
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.contrib.contenttypes.fields import GenericForeignKey
+from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.utils.translation import gettext_lazy as _
+from apps.notifications.signals import (
+    approval_step_activated,
+    approval_completed,
+    approval_rejected
+)
+
+User = get_user_model()
+
+
+class WorkflowTemplate(models.Model):
+    """Workflow template configuration"""
+    DOCUMENT_TYPE_CHOICES = [
+        ('purchase_request', _('Demande d\'Achat')),
+        ('purchase_order', _('Bon de Commande')),
+    ]
+    
+    name = models.CharField(max_length=200, verbose_name=_("Nom du workflow"))
+    document_type = models.CharField(
+        max_length=50, 
+        choices=DOCUMENT_TYPE_CHOICES,
+        verbose_name=_("Type de document")
+    )
+    active = models.BooleanField(default=True, verbose_name=_("Actif"))
+    description = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Modèle de workflow")
+        verbose_name_plural = _("Modèles de workflow")
+        ordering = ['document_type', 'name']
+
+    def __str__(self):
+        return f"{self.name} ({self.get_document_type_display()})"
+
+    @transaction.atomic
+    def save(self, *args, **kwargs):
+        """
+        Override save to ensure only one workflow is active per document type.
+        When a workflow is set as active, all other workflows with the same
+        document_type are automatically set to inactive.
+        """
+        # If this workflow is being set to active, deactivate all others
+        if self.active:
+            # Create a filter for other workflows with the same document_type
+            filter_kwargs = {
+                'document_type': self.document_type,
+                'active': True
+            }
+            
+            # Exclude this instance if it exists (has pk)
+            queryset = WorkflowTemplate.objects.filter(**filter_kwargs)
+            if self.pk:
+                queryset = queryset.exclude(pk=self.pk)
+            
+            # Deactivate all other active workflows with the same document_type
+            queryset.update(active=False)
+        
+        super().save(*args, **kwargs)
+
+    def get_ordered_steps(self):
+        """Get workflow steps in order"""
+        return self.steps.filter(active=True).order_by('sequence')
+
+    def get_step_count(self):
+        """Get number of active steps"""
+        return self.steps.filter(active=True).count()
+
+    def validate_step_sequences(self):
+        """Validate that step sequences are continuous"""
+        steps = list(self.get_ordered_steps().values_list('sequence', flat=True))
+        expected = list(range(1, len(steps) + 1))
+        return steps == expected
+
+class WorkflowStep(models.Model):
+    """Individual workflow step configuration"""
+    workflow = models.ForeignKey(
+        WorkflowTemplate, 
+        on_delete=models.CASCADE, 
+        related_name='steps'
+    )
+    name = models.CharField(max_length=200, verbose_name=_("Nom de l'étape"))
+    sequence = models.IntegerField(verbose_name=_("Séquence"))
+    approver = models.ForeignKey(
+        settings.AUTH_USER_MODEL, 
+        on_delete=models.PROTECT,
+        related_name='workflow_steps',
+        verbose_name=_("Approbateur")
+    )
+    required = models.BooleanField(default=True, verbose_name=_("Obligatoire"))
+    send_email = models.BooleanField(default=True, verbose_name=_("Envoyer email"))
+    send_notification = models.BooleanField(
+        default=True, 
+        verbose_name=_("Envoyer notification")
+    )
+    active = models.BooleanField(default=True, verbose_name=_("Actif"))
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Étape de workflow")
+        verbose_name_plural = _("Étapes de workflow")
+        ordering = ['workflow', 'sequence']
+        unique_together = ['workflow', 'sequence']
+
+    def __str__(self):
+        return f"{self.workflow.name} - Step {self.sequence}: {self.name}"
+
+class ApprovalInstance(models.Model):
+    """Tracks approval progress for a document"""
+    
+    # Generic relationship to PurchaseRequest or PurchaseOrder
+    content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE)
+    object_id = models.PositiveIntegerField()
+    content_object = GenericForeignKey('content_type', 'object_id')
+    
+    workflow = models.ForeignKey(WorkflowTemplate, on_delete=models.PROTECT)
+    current_step_sequence = models.IntegerField(default=0)
+    is_complete = models.BooleanField(default=False)
+    is_rejected = models.BooleanField(default=False)
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Instance d'approbation")
+        verbose_name_plural = _("Instances d'approbation")
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['content_type', 'object_id']),
+        ]
+
+    def __str__(self):
+        return f"Approval {self.id} - Step {self.current_step_sequence}"
+
+    def get_current_step(self):
+        """Get current workflow step"""
+        if self.current_step_sequence == 0:
+            return None
+        
+        return self.workflow.steps.filter(
+            sequence=self.current_step_sequence,
+            active=True
+        ).first()
+
+    def get_next_step(self):
+        """Get next workflow step"""
+        return self.workflow.steps.filter(
+            sequence__gt=self.current_step_sequence,
+            active=True
+        ).order_by('sequence').first()
+
+    def get_all_steps(self):
+        """Get all workflow steps"""
+        return self.workflow.get_ordered_steps()
+
+    def get_progress_percentage(self):
+        """Calculate approval progress percentage"""
+        total_steps = self.workflow.steps.filter(active=True).count()
+        if total_steps == 0:
+            return 0
+        
+        approved_steps = self.history.filter(action='approved').count()
+        return int((approved_steps / total_steps) * 100)
+
+    def get_all_approvers(self):
+        """Get list of all approvers in workflow"""
+        return User.objects.filter(
+            workflow_steps__workflow=self.workflow,
+            workflow_steps__active=True
+        ).distinct()
+
+    def get_pending_approver(self):
+        """Get current pending approver"""
+        current_step = self.get_current_step()
+        return current_step.approver if current_step else None
+
+    @transaction.atomic
+    def advance_to_next_step(self):
+        """Move to next approval step"""
+        next_step = self.get_next_step()
+        
+        if not next_step:
+            self.is_complete = True
+            from django.utils import timezone
+            self.completed_at = timezone.now()
+            self.save()
+            
+            # Emit completion signal
+            approval_completed.send(
+                sender=self.__class__,
+                instance=self,
+                document=self.content_object
+            )
+            
+            self._approve_document()
+            return None
+        
+        ApprovalHistory.objects.create(
+            approval_instance=self,
+            step=next_step,
+            approver=next_step.approver,
+            action='pending',
+        )
+        
+        self.current_step_sequence = next_step.sequence
+        self.save()
+        
+        # Emit step activation signal
+        approval_step_activated.send(
+            sender=self.__class__,
+            instance=self,
+            step=next_step,
+            approver=next_step.approver
+        )
+        
+        return next_step
+
+    @transaction.atomic
+    def approve_current_step(self, approver, notes=''):
+        """Approve current step and advance"""
+        current_step = self.get_current_step()
+        
+        if not current_step:
+            raise ValidationError(_("Aucune étape en cours"))
+        
+        if current_step.approver != approver:
+            raise ValidationError(_("Vous n'êtes pas l'approbateur de cette étape"))
+        
+        history = ApprovalHistory.objects.filter(
+            approval_instance=self,
+            step=current_step,
+            action='pending'
+        ).first()
+        
+        if history:
+            from django.utils import timezone
+            history.action = 'approved'
+            history.action_date = timezone.now()
+            history.notes = notes
+            history.save()
+        
+        self.advance_to_next_step()
+
+        
+    @transaction.atomic
+    def reject_current_step(self, approver, reason):
+        """Reject current step"""
+        current_step = self.get_current_step()
+        
+        if not current_step:
+            raise ValidationError(_("Aucune étape en cours"))
+        
+        if current_step.approver != approver:
+            raise ValidationError(_("Vous n'êtes pas l'approbateur de cette étape"))
+        
+        history = ApprovalHistory.objects.filter(
+            approval_instance=self,
+            step=current_step,
+            action='pending'
+        ).first()
+        
+        if history:
+            from django.utils import timezone
+            history.action = 'rejected'
+            history.action_date = timezone.now()
+            history.notes = reason
+            history.save()
+        
+        self.is_rejected = True
+        self.save()
+        
+        # Emit rejection signal
+        approval_rejected.send(
+            sender=self.__class__,
+            instance=self,
+            document=self.content_object,
+            approver=approver,
+            reason=reason
+        )
+        
+        self._reject_document(approver, reason)
+
+    def _approve_document(self):
+        """Mark document as approved"""
+        document = self.content_object
+        
+        if hasattr(document, 'mark_approved'):
+            last_history = self.history.filter(
+                action='approved'
+            ).order_by('-action_date').first()
+            approver = last_history.approver if last_history else None
+            
+            document.mark_approved(approver)
+            document.save()
+            
+            # Notifications are handled by the approval_completed signal
+            # which is sent in advance_to_next_step() when workflow completes
+
+    def _reject_document(self, approver, reason):
+        """Mark document as rejected"""
+        document = self.content_object
+        
+        if hasattr(document, 'mark_rejected'):
+            document.mark_rejected(approver, reason)
+            document.save()
+            
+            # Notifications are handled by the approval_rejected signal
+            # which is sent in reject_current_step()
+
+    # def _send_step_notification(self, step):
+    #     """Send notification for step activation"""
+    #     from apps.workflow.notifications import send_approval_request_notification
+    #     send_approval_request_notification(self, step)
+
+    # def _send_completion_notification(self):
+    #     """Send notification when approval is complete"""
+    #     from apps.workflow.notifications import send_approval_complete_notification
+    #     send_approval_complete_notification(self)
+
+    # def _send_rejection_notification(self, approver, reason):
+    #     """Send notification when document is rejected"""
+    #     from apps.workflow.notifications import send_rejection_notification
+    #     send_rejection_notification(self, approver, reason)
+
+class ApprovalHistory(models.Model):
+    """Audit log of approval actions"""
+    ACTION_CHOICES = [
+        ('pending', _('En attente')),
+        ('approved', _('Approuvé')),
+        ('rejected', _('Rejeté')),
+    ]
+    
+    approval_instance = models.ForeignKey(
+        ApprovalInstance,
+        on_delete=models.CASCADE,
+        related_name='history'
+    )
+    step = models.ForeignKey(WorkflowStep, on_delete=models.PROTECT)
+    approver = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    action = models.CharField(max_length=20, choices=ACTION_CHOICES)
+    action_date = models.DateTimeField(null=True, blank=True)
+    notes = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("Historique d'approbation")
+        verbose_name_plural = _("Historiques d'approbation")
+        ordering = ['approval_instance', 'step__sequence', '-created_at']
+
+    def __str__(self):
+        return f"{self.step.name} - {self.get_action_display()}"

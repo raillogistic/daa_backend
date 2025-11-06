@@ -1,0 +1,178 @@
+"""
+Auto-generated views for workflow app
+Generated on: 2025-11-02 11:14:28
+"""
+
+from .serializers import * 
+from .models import * 
+from .filters import * 
+from rest_framework.permissions import IsAuthenticated
+from rest_framework import viewsets, status
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework.filters import SearchFilter, OrderingFilter
+from rest_framework.response import Response
+from rest_framework.decorators import action
+from rest_flex_fields import is_expanded
+
+
+
+class WorkflowTemplateViewSet(viewsets.ModelViewSet):
+    """
+    API endpoint for WorkflowTemplate model
+    """
+    queryset = WorkflowTemplate.objects.all()
+    serializer_class = WorkflowTemplateSerializer
+    permission_classes = [IsAuthenticated]
+    filterset_class = WorkflowTemplateFilter
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    search_fields = []
+    ordering_fields = ['id']
+    ordering = ['-id']
+
+
+
+
+class WorkflowStepViewSet(viewsets.ModelViewSet):
+    """
+    API endpoint for WorkflowStep model
+    """
+    queryset = WorkflowStep.objects.all()
+    serializer_class = WorkflowStepSerializer
+    permission_classes = [IsAuthenticated]
+    filterset_class = WorkflowStepFilter
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    search_fields = []
+    ordering_fields = ['id']
+    ordering = ['-id']
+
+
+    def get_queryset(self):
+        queryset = WorkflowStep.objects.all()
+        if is_expanded(self.request, 'workflow'):
+            queryset = queryset.select_related('workflow') 
+
+        if is_expanded(self.request, 'approver'):
+            queryset = queryset.select_related('approver') 
+
+
+        return queryset
+
+
+
+class ApprovalInstanceViewSet(viewsets.ModelViewSet):
+    """
+    API endpoint for ApprovalInstance model
+    """
+    queryset = ApprovalInstance.objects.all()
+    serializer_class = ApprovalInstanceSerializer
+    permission_classes = [IsAuthenticated]
+    filterset_class = ApprovalInstanceFilter
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    search_fields = []
+    ordering_fields = ['id']
+    ordering = ['-id']
+
+
+    def get_queryset(self):
+        queryset = ApprovalInstance.objects.all()
+        if is_expanded(self.request, 'content_type'):
+            queryset = queryset.select_related('content_type') 
+
+        if is_expanded(self.request, 'workflow'):
+            queryset = queryset.select_related('workflow') 
+
+
+        return queryset
+    
+    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    def approve(self, request, pk=None):
+        """Approve current step"""
+        instance = self.get_object()
+        notes = request.data.get('notes', '')
+        
+        try:
+            instance.approve_current_step(request.user, notes)
+            return Response({
+                'message': 'Étape approuvée avec succès',
+                'status': 'success'
+            })
+        except Exception as e:
+            return Response({
+                'error': str(e),
+                'status': 'error'
+            }, status=status.HTTP_400_BAD_REQUEST)
+    
+    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    def reject(self, request, pk=None):
+        """Reject current step"""
+        instance = self.get_object()
+        reason = request.data.get('reason', '')
+        
+        if not reason:
+            return Response({
+                'error': 'Une raison est requise pour le rejet',
+                'status': 'error'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+            instance.reject_current_step(request.user, reason)
+            return Response({
+                'message': 'Étape rejetée avec succès',
+                'status': 'success'
+            })
+        except Exception as e:
+            return Response({
+                'error': str(e),
+                'status': 'error'
+            }, status=status.HTTP_400_BAD_REQUEST)
+    
+    @action(detail=False, methods=['get'], permission_classes=[IsAuthenticated])
+    def pending_for_me(self, request):
+        """Get approval instances pending for current user"""
+        queryset = self.get_queryset().filter(
+            is_complete=False,
+            is_rejected=False
+        )
+        
+        # Filter to instances where current user is the pending approver
+        pending_instances = []
+        for instance in queryset:
+            current_step = instance.get_current_step()
+            if current_step and current_step.approver == request.user:
+                pending_instances.append(instance.id)
+        
+        queryset = queryset.filter(id__in=pending_instances)
+        
+        serializer = self.get_serializer(queryset, many=True)
+        return Response(serializer.data)
+
+
+
+class ApprovalHistoryViewSet(viewsets.ModelViewSet):
+    """
+    API endpoint for ApprovalHistory model
+    """
+    queryset = ApprovalHistory.objects.all()
+    serializer_class = ApprovalHistorySerializer
+    permission_classes = [IsAuthenticated]
+    filterset_class = ApprovalHistoryFilter
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    search_fields = []
+    ordering_fields = ['id']
+    ordering = ['-id']
+
+
+    def get_queryset(self):
+        queryset = ApprovalHistory.objects.all()
+        if is_expanded(self.request, 'approval_instance'):
+            queryset = queryset.select_related('approval_instance') 
+
+        if is_expanded(self.request, 'step'):
+            queryset = queryset.select_related('step') 
+
+        if is_expanded(self.request, 'approver'):
+            queryset = queryset.select_related('approver') 
+
+
+        return queryset
+

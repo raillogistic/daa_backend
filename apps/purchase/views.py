@@ -385,32 +385,40 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
     
     @action(detail=False, methods=['get'], permission_classes=[IsAuthenticated])
     def approved_by_me_but_pending(self, request):
-        """Get purchase orders that user has approved but are still in approval process"""
+        """Get purchase orders history: approved or in-approval orders related to the user"""
         from apps.workflow.models import ApprovalInstance, ApprovalHistory
         from django.contrib.contenttypes.models import ContentType
         
         user = request.user
         purchase_order_ct = ContentType.objects.get_for_model(PurchaseOrder)
         
-        # Get approval instances where user has approved at least one step
-        # but the workflow is still not complete
-        approved_history = ApprovalHistory.objects.filter(
-            approver=user,
-            action='approved'
+        # Get orders created by the user with status approved or in_approval
+        created_orders = PurchaseOrder.objects.filter(
+            creator=user,
+            status__in=['approved', 'in_approval']
+        )
+        
+        # Get approval instances where user has approved or rejected at least one step
+        user_approval_history = ApprovalHistory.objects.filter(
+            approver=user
         ).values_list('approval_instance_id', flat=True).distinct()
         
         approval_instances = ApprovalInstance.objects.filter(
-            id__in=approved_history,
-            content_type=purchase_order_ct,
-            is_complete=False,
-            is_rejected=False
+            id__in=user_approval_history,
+            content_type=purchase_order_ct
         ).select_related('workflow', 'content_type')
         
-        # Get the purchase order IDs
-        order_ids = approval_instances.values_list('object_id', flat=True).distinct()
+        # Get the purchase order IDs from approval instances
+        order_ids_from_approvals = approval_instances.values_list('object_id', flat=True).distinct()
         
-        # Get the purchase orders
-        queryset = PurchaseOrder.objects.filter(id__in=order_ids)
+        # Get orders from approval history with status approved or in_approval
+        approval_related_orders = PurchaseOrder.objects.filter(
+            id__in=order_ids_from_approvals,
+            status__in=['approved', 'in_approval']
+        )
+        
+        # Combine both sets: orders created by user OR orders where user was involved in approval
+        queryset = (created_orders | approval_related_orders).distinct()
         
         # Apply department filter for non-staff users
         if not user.is_staff and user.department:

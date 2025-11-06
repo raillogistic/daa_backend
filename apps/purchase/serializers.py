@@ -13,7 +13,7 @@ class PurchaseRequestSerializer(ModelPropertiesMixin):
     class Meta:
         model = PurchaseRequest
         fields = '__all__'
-        properties = []
+        properties = ['total_estimative_price']
         read_only_fields = ('creator',)  # Set automatically from request user
         
         expandable_fields = {
@@ -39,7 +39,6 @@ class PurchaseRequestLineSerializer(ModelPropertiesMixin):
         
         expandable_fields = {
             'request': ('apps.purchase.serializers.PurchaseRequestSerializer', {'many': False}),
-            'category': ('apps.products.serializers.ProductCategorySerializer', {'many': False}),
         }
 
 

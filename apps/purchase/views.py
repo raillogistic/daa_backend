@@ -33,9 +33,10 @@ class PurchaseRequestViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         queryset = PurchaseRequest.objects.all()
         
-        # Filter by department - users only see their department's requests (unless staff)
+        # Filter by department - users only see their department's requests
+        # unless they are staff or have is_direction_des_achat flag
         user = self.request.user
-        if not user.is_staff:
+        if not user.is_staff and not getattr(user, 'is_direction_des_achat', False):
             # Check if user has a department assigned
             if user.department:
                 queryset = queryset.filter(department=user.department)
@@ -81,8 +82,8 @@ class PurchaseRequestViewSet(viewsets.ModelViewSet):
         # Get the purchase requests
         queryset = PurchaseRequest.objects.filter(id__in=pending_request_ids)
         
-        # Apply department filter for non-staff users
-        if not user.is_staff and user.department:
+        # Apply department filter for non-staff users and non-DAA users
+        if not user.is_staff and not getattr(user, 'is_direction_des_achat', False) and user.department:
             queryset = queryset.filter(department=user.department)
         
         # Apply expansions
@@ -135,8 +136,8 @@ class PurchaseRequestViewSet(viewsets.ModelViewSet):
         # Get the purchase requests
         queryset = PurchaseRequest.objects.filter(id__in=request_ids)
         
-        # Apply department filter for non-staff users
-        if not user.is_staff and user.department:
+        # Apply department filter for non-staff users and non-DAA users
+        if not user.is_staff and not getattr(user, 'is_direction_des_achat', False) and user.department:
             queryset = queryset.filter(department=user.department)
         
         # Apply expansions
@@ -159,6 +160,24 @@ class PurchaseRequestViewSet(viewsets.ModelViewSet):
         
         serializer = self.get_serializer(queryset, many=True)
         return Response(serializer.data)
+    
+    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    def submit_for_approval(self, request, pk=None):
+        """Submit purchase request for approval"""
+        purchase_request = self.get_object()
+        
+        try:
+            purchase_request.submit_for_approval(request.user)
+            purchase_request.save()
+            return Response({
+                'message': 'Demande d\'achat soumise pour approbation',
+                'status': 'success'
+            })
+        except Exception as e:
+            return Response({
+                'error': str(e),
+                'status': 'error'
+            }, status=status.HTTP_400_BAD_REQUEST)
 
 
 
@@ -181,8 +200,6 @@ class PurchaseRequestLineViewSet(viewsets.ModelViewSet):
         if is_expanded(self.request, 'request'):
             queryset = queryset.select_related('request') 
 
-        if is_expanded(self.request, 'category'):
-            queryset = queryset.select_related('category') 
 
 
         return queryset
@@ -356,8 +373,8 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
         # Get the purchase orders
         queryset = PurchaseOrder.objects.filter(id__in=pending_order_ids)
         
-        # Apply department filter for non-staff users
-        if not user.is_staff and user.department:
+        # Apply department filter for non-staff users and non-DAA users
+        if not user.is_staff and not getattr(user, 'is_direction_des_achat', False) and user.department:
             queryset = queryset.filter(department=user.department)
         
         # Apply expansions
@@ -420,8 +437,8 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
         # Combine both sets: orders created by user OR orders where user was involved in approval
         queryset = (created_orders | approval_related_orders).distinct()
         
-        # Apply department filter for non-staff users
-        if not user.is_staff and user.department:
+        # Apply department filter for non-staff users and non-DAA users
+        if not user.is_staff and not getattr(user, 'is_direction_des_achat', False) and user.department:
             queryset = queryset.filter(department=user.department)
         
         # Apply expansions
@@ -468,8 +485,6 @@ class PurchaseOrderLineViewSet(viewsets.ModelViewSet):
         if is_expanded(self.request, 'order'):
             queryset = queryset.select_related('order') 
 
-        if is_expanded(self.request, 'category'):
-            queryset = queryset.select_related('category') 
 
 
         return queryset

@@ -238,8 +238,8 @@ class CustomUserAdmin(BaseUserAdmin):
             'fields': ('first_name', 'last_name', 'email')
         }),
         (_('Employee Information'), {
-            'fields': ('employee_number', 'department', 'position', 'employee_active'),
-            'description': _('Employee fields are optional. Fill them only if this user is also an employee.'),
+            'fields': ('employee_number', 'department', 'position', 'employee_active', 'is_direction_des_achat'),
+            'description': _('Employee fields are optional. Fill them only if this user is also an employee. is_direction_des_achat allows user to see all purchase requests.'),
         }),
         (_('Profile Settings'), {
             'fields': ('theme_mode', 'theme_color', 'layout_preference'),
@@ -278,7 +278,7 @@ class CustomUserAdmin(BaseUserAdmin):
         }),
         (_('Employee Information (Optional)'), {
             'classes': ('wide', 'collapse'),
-            'fields': ('employee_number', 'department', 'position', 'employee_active'),
+            'fields': ('employee_number', 'department', 'position', 'employee_active', 'is_direction_des_achat'),
         }),
         (_('Profile Settings'), {
             'classes': ('wide',),

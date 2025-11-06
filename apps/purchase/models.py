@@ -24,7 +24,14 @@ class PurchaseRequest(ConcurrentTransitionMixin, models.Model):
     ]
 
     # Identifiers
-    reference = models.CharField(max_length=100, unique=True, blank=True)
+    reference = models.CharField(max_length=100, unique=True, blank=True, null=True)
+    request_number = models.CharField(
+        max_length=100, 
+        unique=True, 
+        blank=True, 
+        null=True,
+        verbose_name=_("Numéro de demande")
+    )
     
     # Relationships
     creator = models.ForeignKey(
@@ -55,6 +62,29 @@ class PurchaseRequest(ConcurrentTransitionMixin, models.Model):
     description = models.TextField(blank=True, null=True)
     notes = models.TextField(blank=True, null=True)
     
+    # Additional fields
+    delivery_deadline = models.CharField(
+        max_length=200,
+        blank=True,
+        null=True,
+        verbose_name=_("Délai de réception"),
+        help_text=_("Délai prévu pour la réception")
+    )
+    reception_location = models.CharField(
+        max_length=200,
+        blank=True,
+        null=True,
+        verbose_name=_("Lieu de réception"),
+        help_text=_("Lieu où la réception doit avoir lieu")
+    )
+    purchase_source = models.CharField(
+        max_length=200,
+        blank=True,
+        null=True,
+        verbose_name=_("Source d'achat"),
+        help_text=_("Source ou origine de l'achat")
+    )
+    
     # Timestamps
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -72,7 +102,7 @@ class PurchaseRequest(ConcurrentTransitionMixin, models.Model):
         ]
 
     def __str__(self):
-        return f"{self.reference or 'DRAFT'} - {self.title}"
+        return f"{self.request_number or self.reference or 'DRAFT'} - {self.title}"
 
     def save(self, *args, **kwargs):
         if not self.department_id and self.creator_id:
@@ -90,82 +120,60 @@ class PurchaseRequest(ConcurrentTransitionMixin, models.Model):
                 active=True
             ).first()
         
-        if not self.reference and self.status == 'approved':
+        # Generate reference for draft status
+        if not self.reference and self.status == 'draft':
             self.reference = self._generate_reference()
             
         super().save(*args, **kwargs)
 
     def _generate_reference(self):
-        """Generate unique reference number"""
+        """Generate unique reference number for draft"""
         from django.utils import timezone
         year = timezone.now().year
         count = PurchaseRequest.objects.filter(
             reference__startswith=f'PR-{year}'
         ).count() + 1
         return f'PR-{year}-{count:05d}'
+    
+    def _generate_request_number(self):
+        """Generate unique request number with department format: DA-{DEPARTMENT_SHORTCUT}-{YEAR}-{SEQUENCE}"""
+        from django.utils import timezone
+        
+        if not self.department:
+            raise ValidationError(_("Le département est requis pour générer le numéro de demande"))
+        
+        if not self.department.shortcut:
+            raise ValidationError(_("Le département doit avoir un raccourci pour générer le numéro de demande"))
+        
+        year = timezone.now().year
+        dept_shortcut = self.department.shortcut.upper()
+        prefix = f'DA-{dept_shortcut}-{year}'
+        
+        # Count existing requests for this department and year
+        count = PurchaseRequest.objects.filter(
+            request_number__startswith=prefix
+        ).exclude(request_number__isnull=True).exclude(request_number='').count() + 1
+        
+        return f'{prefix}-{count:04d}'
 
     # =============== Business Logic Methods ===============
     
     def get_total_amount(self):
         """Calculate total amount from lines"""
         return self.lines.aggregate(total=Sum('subtotal'))['total'] or 0
-
-    def get_category_total(self, category):
-        """Get total amount for specific category"""
-        return self.lines.filter(category=category).aggregate(
-            total=Sum('subtotal')
-        )['total'] or 0
+    
+    @property
+    def total_estimative_price(self):
+        """Calculate total estimative price from all lines"""
+        return self.get_total_amount()
 
     def validate_category_limits(self):
         """
         Validate spending limits per category
-        Returns dict with warnings and required documents
-        Note: Purchase requests don't have suppliers, so we validate against global category limits
+        Returns empty dict since purchase request lines don't have categories
         """
-        violations = {}
-        
-        # Group lines by category
-        categories = self.lines.values('category').distinct()
-        
-        for cat_dict in categories:
-            category = ProductCategory.objects.get(id=cat_dict['category'])
-            
-            current_total = self.get_category_total(category)
-            
-            # For purchase requests without suppliers, check against global spending limit
-            # We calculate historical spending without supplier filtering
-            from django.db.models import Sum
-            from apps.purchase.models import PurchaseOrderLine, PurchaseRequestLine
-            
-            # Sum from approved Purchase Orders (all suppliers)
-            po_total = PurchaseOrderLine.objects.filter(
-                category=category,
-                order__status='approved'
-            ).aggregate(total=Sum('subtotal'))['total'] or 0
-            
-            # Sum from approved Purchase Requests without orders (all suppliers)
-            pr_total = PurchaseRequestLine.objects.filter(
-                category=category,
-                request__status='approved',
-                request__purchase_order__isnull=True
-            ).exclude(request=self).aggregate(total=Sum('subtotal'))['total'] or 0
-            
-            historical = po_total + pr_total
-            total = historical + current_total
-            
-            if total > category.spending_limit:
-                violations[category.id] = {
-                    'category': category,
-                    'exceeded': True,
-                    'current_amount': current_total,
-                    'historical_amount': historical,
-                    'total_amount': total,
-                    'limit': category.spending_limit,
-                    'warning_message': category.warning_message,
-                    'required_documents': list(category.get_required_documents()),
-                }
-        
-        return violations
+        # Purchase request lines don't have categories, so no validation needed
+        return {}
 
     def check_required_documents(self):
         """Check if all required documents are attached"""
@@ -280,6 +288,10 @@ class PurchaseRequest(ConcurrentTransitionMixin, models.Model):
                     _("Aucun workflow actif trouvé pour les demandes d'achat")
                 )
         
+        # Generate request number when submitted for approval
+        if not self.request_number:
+            self.request_number = self._generate_request_number()
+        
         self.submitted_at = timezone.now()
         self._create_approval_instance()
 
@@ -330,11 +342,6 @@ class PurchaseRequestLine(models.Model):
         max_length=500, 
         verbose_name=_("Description")
     )
-    category = models.ForeignKey(
-        ProductCategory, 
-        on_delete=models.PROTECT,
-        verbose_name=_("Catégorie")
-    )
     
     quantity = models.DecimalField(
         max_digits=10, 
@@ -365,7 +372,31 @@ class PurchaseRequestLine(models.Model):
         return f"{self.request.reference or 'DRAFT'} - {self.product_description}"
 
     def save(self, *args, **kwargs):
-        self.subtotal = self.quantity * self.unit_price
+        # Auto-assign sequence if not set
+        if self.sequence == 0 and self.request_id:
+            from django.db.models import Max
+            # Get the max sequence for this request, excluding current line if it exists
+            filter_kwargs = {'request_id': self.request_id}
+            if self.pk:
+                max_sequence = PurchaseRequestLine.objects.filter(
+                    **filter_kwargs
+                ).exclude(id=self.pk).aggregate(
+                    max_seq=Max('sequence')
+                )['max_seq'] or 0
+            else:
+                max_sequence = PurchaseRequestLine.objects.filter(
+                    **filter_kwargs
+                ).aggregate(
+                    max_seq=Max('sequence')
+                )['max_seq'] or 0
+            self.sequence = max_sequence + 1
+        
+        # Calculate subtotal only if unit_price is provided
+        if self.unit_price is not None:
+            self.subtotal = self.quantity * self.unit_price
+        else:
+            self.subtotal = 0
+        
         super().save(*args, **kwargs)
 
     def clean(self):
@@ -677,7 +708,6 @@ class PurchaseOrder(ConcurrentTransitionMixin, models.Model):
                 order=order,
                 sequence=req_line.sequence,
                 product_description=req_line.product_description,
-                category=req_line.category,
                 quantity=req_line.quantity,
                 unit_price=req_line.unit_price,
                 notes=req_line.notes,
@@ -815,7 +845,9 @@ class PurchaseOrderLine(models.Model):
     category = models.ForeignKey(
         ProductCategory, 
         on_delete=models.PROTECT,
-        verbose_name=_("Catégorie")
+        verbose_name=_("Catégorie"),
+        null=True,
+        blank=True
     )
     
     quantity = models.DecimalField(

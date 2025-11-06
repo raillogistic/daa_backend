@@ -17,7 +17,8 @@ class UserSerializer(ModelPropertiesMixin):
             'theme_mode', 'theme_color', 'layout_preference', 'allowed_pages',
             'last_connected',
             # Employee fields
-            'employee_number', 'department', 'position', 'employee_active'
+            'employee_number', 'department', 'position', 'employee_active',
+            'is_direction_des_achat'
         )
         read_only_fields = ('id', 'is_superuser', 'user_permissions', 'groups')
         properties = ['desc', 'is_employee', 'is_manager']

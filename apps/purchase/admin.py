@@ -12,15 +12,15 @@ from .models import (
 @admin.register(PurchaseRequestLine)
 class PurchaseRequestLineAdmin(admin.ModelAdmin):
     list_display = ['id', 'request', 'sequence', 'product_description', 
-                    'category', 'quantity', 'unit_price', 'subtotal', 'created_at']
-    list_filter = ['category', 'created_at']
-    search_fields = ['request__reference', 'product_description', 'category__name']
+                    'quantity', 'unit_price', 'subtotal', 'created_at']
+    list_filter = ['created_at']
+    search_fields = ['request__reference', 'product_description']
     readonly_fields = ['subtotal', 'created_at', 'updated_at']
     ordering = ['-created_at']
     
     fieldsets = (
         ('Informations Générales', {
-            'fields': ('request', 'sequence', 'product_description', 'category')
+            'fields': ('request', 'sequence', 'product_description')
         }),
         ('Détails', {
             'fields': ('quantity', 'unit_price', 'subtotal')
@@ -180,6 +180,9 @@ class PurchaseRequestAdmin(admin.ModelAdmin):
     fieldsets = (
         ('Informations Générales', {
             'fields': ('reference', 'title', 'description', 'notes')
+        }),
+        ('Informations Complémentaires', {
+            'fields': ('delivery_deadline', 'reception_location', 'purchase_source')
         }),
         ('Relations', {
             'fields': ('creator', 'department', 'workflow')

@@ -54,6 +54,11 @@ class CustomUser(AbstractUser):
         verbose_name="Employé actif",
         help_text="Whether the employee is active"
     )
+    is_direction_des_achat = models.BooleanField(
+        default=False,
+        verbose_name="Direction des Achats",
+        help_text="User can see all purchase requests from all departments (DAA department)"
+    )
     
     class Meta:
         db_table = 'users'

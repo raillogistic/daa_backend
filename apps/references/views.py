@@ -30,6 +30,15 @@ class SupplierViewSet(viewsets.ModelViewSet):
     ordering_fields = ['id']
     ordering = ['-id']
 
+    @action(detail=True, methods=['get'], url_path='history')
+    def history(self, request, pk=None):
+        """
+        Get supplier history with spending breakdown by category per year
+        """
+        supplier = self.get_object()
+        history_data = supplier.get_history_with_spending_by_category_per_year()
+        return Response(history_data, status=status.HTTP_200_OK)
+
 
 class UserReferenceViewSet(viewsets.ReadOnlyModelViewSet):
     """

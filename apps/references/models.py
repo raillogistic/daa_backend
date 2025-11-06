@@ -61,3 +61,77 @@ class Supplier(models.Model):
             spending[line['category__name']] = line['total']
         
         return spending
+
+    def get_history_with_spending_by_category_per_year(self):
+        """Get supplier history with spending breakdown by category per year"""
+        from apps.purchase.models import PurchaseOrder, PurchaseOrderLine
+        from django.db.models import Sum, Q
+        from django.utils import timezone
+        from datetime import datetime
+        
+        # Get all approved purchase orders for this supplier
+        orders = PurchaseOrder.objects.filter(
+            supplier=self,
+            status='approved'
+        ).order_by('-approved_at', '-created_at')
+        
+        # Get spending by category per year
+        spending_by_year_category = {}
+        
+        # Get all order lines with their order's approved date
+        lines = PurchaseOrderLine.objects.filter(
+            order__supplier=self,
+            order__status='approved'
+        ).select_related('order', 'category')
+        
+        for line in lines:
+            # Get year from approved_at or created_at
+            order = line.order
+            if order.approved_at:
+                year = order.approved_at.year
+            elif order.created_at:
+                year = order.created_at.year
+            else:
+                year = timezone.now().year
+            
+            category_name = line.category.name if line.category else 'Unknown'
+            
+            if year not in spending_by_year_category:
+                spending_by_year_category[year] = {}
+            
+            if category_name not in spending_by_year_category[year]:
+                spending_by_year_category[year][category_name] = 0
+            
+            spending_by_year_category[year][category_name] += float(line.subtotal)
+        
+        # Format order history
+        order_history = []
+        for order in orders:
+            order_history.append({
+                'id': order.id,
+                'reference': order.reference or order.order_number or f'PO-{order.id}',
+                'order_number': order.order_number,
+                'title': order.title,
+                'status': order.status,
+                'total_amount': float(order.get_total_amount()),
+                'approved_at': order.approved_at.isoformat() if order.approved_at else None,
+                'created_at': order.created_at.isoformat(),
+                'department': order.department.name if order.department else None,
+            })
+        
+        return {
+            'supplier': {
+                'id': self.id,
+                'name': self.name,
+                'email': self.email,
+                'phone': self.phone,
+                'address': self.address,
+                'nif': self.nif,
+                'art': self.art,
+                'nis': self.nis,
+                'rc': self.rc,
+            },
+            'order_history': order_history,
+            'spending_by_year_category': spending_by_year_category,
+            'total_spending': float(self.get_total_spending()),
+        }

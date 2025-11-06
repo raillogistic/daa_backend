@@ -23,7 +23,7 @@ class ProductCategory(models.Model):
     code = models.CharField(max_length=50, unique=True)
     spending_limit = models.DecimalField(
         max_digits=15, 
-        decimal_places=2, 
+            decimal_places=2, 
         default=0,
         verbose_name=_("Limite de dépense")
     )
@@ -57,10 +57,11 @@ class ProductCategory(models.Model):
     def calculate_spending_with_supplier(self, supplier, exclude_request=None, exclude_order=None):
         """Calculate historical spending for this category with specific supplier"""
         from django.db.models import Sum
-        from apps.purchase.models import PurchaseOrderLine, PurchaseRequestLine
+        from apps.purchase.models import PurchaseOrderLine
         
-        # Sum from approved Purchase Orders
-        po_total = 0
+        # Sum from approved Purchase Orders with this supplier
+        # Note: PurchaseRequests don't have suppliers, so they're not included
+        # in supplier-specific spending calculations
         po_lines = PurchaseOrderLine.objects.filter(
             category=self,
             order__supplier=supplier,
@@ -72,21 +73,7 @@ class ProductCategory(models.Model):
             
         po_total = po_lines.aggregate(total=Sum('subtotal'))['total'] or 0
 
-        # Sum from approved Purchase Requests (if they don't have orders yet)
-        pr_total = 0
-        pr_lines = PurchaseRequestLine.objects.filter(
-            category=self,
-            request__supplier=supplier,
-            request__status='approved',
-            request__purchase_order__isnull=True
-        )
-        
-        if exclude_request:
-            pr_lines = pr_lines.exclude(request=exclude_request)
-            
-        pr_total = pr_lines.aggregate(total=Sum('subtotal'))['total'] or 0
-
-        return po_total + pr_total
+        return po_total
 
     def check_limit_exceeded(self, supplier, current_amount, exclude_request=None, exclude_order=None):
         """Check if spending limit is exceeded"""

@@ -271,6 +271,12 @@ class PurchaseRequest(ConcurrentTransitionMixin, models.Model):
         """Submit request for approval workflow"""
         from django.utils import timezone
         
+        # Check if request has lines
+        if not self.lines.exists():
+            raise ValidationError(
+                _("Impossible de soumettre une demande d'achat sans lignes")
+            )
+        
         violations = self.validate_category_limits()
         if violations and not self.check_required_documents():
             raise ValidationError(
@@ -770,6 +776,12 @@ class PurchaseOrder(ConcurrentTransitionMixin, models.Model):
     def submit_for_approval(self, user):
         """Submit order for approval workflow"""
         from django.utils import timezone
+        
+        # Check if order has lines
+        if not self.lines.exists():
+            raise ValidationError(
+                _("Impossible de soumettre un bon de commande sans lignes")
+            )
         
         violations = self.validate_category_limits()
         if violations and not self.check_required_documents():

@@ -109,25 +109,22 @@ class PurchaseRequestViewSet(viewsets.ModelViewSet):
     
     @action(detail=False, methods=['get'], permission_classes=[IsAuthenticated])
     def approved_by_me_but_pending(self, request):
-        """Get purchase requests that user has approved but are still in approval process"""
+        """Get purchase requests that user has approved or rejected (approval history)"""
         from apps.workflow.models import ApprovalInstance, ApprovalHistory
         from django.contrib.contenttypes.models import ContentType
         
         user = request.user
         purchase_request_ct = ContentType.objects.get_for_model(PurchaseRequest)
         
-        # Get approval instances where user has approved at least one step
-        # but the workflow is still not complete
-        approved_history = ApprovalHistory.objects.filter(
+        # Get approval instances where user has approved or rejected at least one step
+        user_history = ApprovalHistory.objects.filter(
             approver=user,
-            action='approved'
+            action__in=['approved', 'rejected']
         ).values_list('approval_instance_id', flat=True).distinct()
         
         approval_instances = ApprovalInstance.objects.filter(
-            id__in=approved_history,
-            content_type=purchase_request_ct,
-            is_complete=False,
-            is_rejected=False
+            id__in=user_history,
+            content_type=purchase_request_ct
         ).select_related('workflow', 'content_type')
         
         # Get the purchase request IDs
@@ -178,6 +175,36 @@ class PurchaseRequestViewSet(viewsets.ModelViewSet):
                 'error': str(e),
                 'status': 'error'
             }, status=status.HTTP_400_BAD_REQUEST)
+    
+    @action(detail=True, methods=['get'], permission_classes=[IsAuthenticated])
+    def approval_status(self, request, pk=None):
+        """Get approval status and history"""
+        purchase_request = self.get_object()
+        approval_instance = purchase_request.get_approval_instance()
+        
+        if not approval_instance:
+            return Response({
+                'status': purchase_request.status,
+                'approval_instance': None,
+                'can_approve': False
+            })
+        
+        current_step = approval_instance.get_current_step()
+        can_approve = current_step and current_step.approver == request.user
+        
+        from apps.workflow.serializers import ApprovalInstanceSerializer
+        approval_serializer = ApprovalInstanceSerializer(approval_instance)
+        
+        return Response({
+            'status': purchase_request.status,
+            'approval_instance': approval_serializer.data,
+            'current_step': {
+                'id': current_step.id if current_step else None,
+                'name': current_step.name if current_step else None,
+                'approver': current_step.approver.id if current_step else None,
+            },
+            'can_approve': can_approve and not approval_instance.is_complete and not approval_instance.is_rejected
+        })
 
 
 
@@ -402,40 +429,29 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
     
     @action(detail=False, methods=['get'], permission_classes=[IsAuthenticated])
     def approved_by_me_but_pending(self, request):
-        """Get purchase orders history: approved or in-approval orders related to the user"""
+        """Get purchase orders that user has approved or rejected (approval history)"""
         from apps.workflow.models import ApprovalInstance, ApprovalHistory
         from django.contrib.contenttypes.models import ContentType
         
         user = request.user
         purchase_order_ct = ContentType.objects.get_for_model(PurchaseOrder)
         
-        # Get orders created by the user with status approved or in_approval
-        created_orders = PurchaseOrder.objects.filter(
-            creator=user,
-            status__in=['approved', 'in_approval']
-        )
-        
         # Get approval instances where user has approved or rejected at least one step
-        user_approval_history = ApprovalHistory.objects.filter(
-            approver=user
+        user_history = ApprovalHistory.objects.filter(
+            approver=user,
+            action__in=['approved', 'rejected']
         ).values_list('approval_instance_id', flat=True).distinct()
         
         approval_instances = ApprovalInstance.objects.filter(
-            id__in=user_approval_history,
+            id__in=user_history,
             content_type=purchase_order_ct
         ).select_related('workflow', 'content_type')
         
         # Get the purchase order IDs from approval instances
         order_ids_from_approvals = approval_instances.values_list('object_id', flat=True).distinct()
         
-        # Get orders from approval history with status approved or in_approval
-        approval_related_orders = PurchaseOrder.objects.filter(
-            id__in=order_ids_from_approvals,
-            status__in=['approved', 'in_approval']
-        )
-        
-        # Combine both sets: orders created by user OR orders where user was involved in approval
-        queryset = (created_orders | approval_related_orders).distinct()
+        # Get orders from approval history (includes approved, in_approval, and rejected)
+        queryset = PurchaseOrder.objects.filter(id__in=order_ids_from_approvals)
         
         # Apply department filter for non-staff users and non-DAA users
         if not user.is_staff and not getattr(user, 'is_direction_des_achat', False) and user.department:

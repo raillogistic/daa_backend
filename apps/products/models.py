@@ -20,7 +20,7 @@ class DocumentType(models.Model):
 class ProductCategory(models.Model):
     """Product categories with spending limits"""
     name = models.CharField(max_length=200, verbose_name=_("Catégorie"))
-    code = models.CharField(max_length=50, unique=True)
+    reference = models.CharField(max_length=50, unique=True, null=True, blank=True, verbose_name=_("Référence"))
     spending_limit = models.DecimalField(
         max_digits=15, 
             decimal_places=2, 

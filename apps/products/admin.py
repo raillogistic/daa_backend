@@ -19,9 +19,9 @@ class CategoryDocumentInline(admin.TabularInline):
 
 @admin.register(ProductCategory)
 class ProductCategoryAdmin(admin.ModelAdmin):
-    list_display = ['name', 'code', 'spending_limit', 'active']
+    list_display = ['name', 'reference', 'spending_limit', 'active']
     list_filter = ['active', 'created_at']
-    search_fields = ['name', 'code']
+    search_fields = ['name', 'reference']
     ordering = ['name']
     inlines = [CategoryDocumentInline]
     # Note: filter_horizontal cannot be used with ManyToManyField that has a custom 'through' model

@@ -164,6 +164,15 @@ class ApprovalHistoryViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         queryset = ApprovalHistory.objects.all()
+        
+        # Explicitly filter by approval_instance if provided in query params
+        approval_instance_id = self.request.query_params.get('approval_instance')
+        if approval_instance_id:
+            try:
+                queryset = queryset.filter(approval_instance_id=int(approval_instance_id))
+            except (ValueError, TypeError):
+                pass  # Invalid ID, ignore filter
+        
         if is_expanded(self.request, 'approval_instance'):
             queryset = queryset.select_related('approval_instance') 
 

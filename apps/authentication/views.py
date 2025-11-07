@@ -301,20 +301,20 @@ class UserViewSet(viewsets.ModelViewSet):
         """Admin endpoint to set user password"""
         user = self.get_object()
         
-        # Only superusers can change other users' passwords
-        if not request.user.is_superuser and user.id != request.user.id:
+        # Only staff users can change other users' passwords
+        if not request.user.is_staff and user.id != request.user.id:
             return Response(
                 {'error': 'Permission denied'},
                 status=status.HTTP_403_FORBIDDEN
             )
         
-        # If superuser is changing someone else's password, old_password is optional
-        is_superuser_changing_other = request.user.is_superuser and user.id != request.user.id
+        # If staff user is changing someone else's password, old_password is optional
+        is_staff_changing_other = request.user.is_staff and user.id != request.user.id
         
         serializer = ChangePasswordSerializer(data=request.data)
         if serializer.is_valid():
             # If user is changing their own password, old_password is required
-            if not is_superuser_changing_other:
+            if not is_staff_changing_other:
                 old_password = serializer.validated_data.get('old_password')
                 if not old_password:
                     return Response(
@@ -329,8 +329,8 @@ class UserViewSet(viewsets.ModelViewSet):
             
             user.set_password(serializer.validated_data['new_password'])
             user.save()
-            if is_superuser_changing_other:
-                logger.info(f"Superuser {request.user.username} changed password for user {user.username}")
+            if is_staff_changing_other:
+                logger.info(f"Staff user {request.user.username} changed password for user {user.username}")
             else:
                 logger.info(f"Password changed for user {user.username}")
             return Response({'message': 'Password updated successfully'})

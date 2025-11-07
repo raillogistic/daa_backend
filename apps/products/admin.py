@@ -10,13 +10,22 @@ class DocumentTypeAdmin(admin.ModelAdmin):
     ordering = ['name']
 
 
+class CategoryDocumentInline(admin.TabularInline):
+    """Inline admin for managing required documents for a category"""
+    model = CategoryDocument
+    extra = 1
+    fields = ['document_type', 'required', 'order']
+
+
 @admin.register(ProductCategory)
 class ProductCategoryAdmin(admin.ModelAdmin):
     list_display = ['name', 'code', 'spending_limit', 'active']
     list_filter = ['active', 'created_at']
     search_fields = ['name', 'code']
     ordering = ['name']
-    filter_horizontal = ['required_documents']
+    inlines = [CategoryDocumentInline]
+    # Note: filter_horizontal cannot be used with ManyToManyField that has a custom 'through' model
+    # The relationship is managed through CategoryDocumentInline instead
 
 
 @admin.register(CategoryDocument)

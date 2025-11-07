@@ -18,7 +18,9 @@ class UserSerializer(ModelPropertiesMixin):
             'last_connected',
             # Employee fields
             'employee_number', 'department', 'position', 'employee_active',
-            'is_direction_des_achat'
+            'is_direction_des_achat',
+            # Password field
+            'password'
         )
         read_only_fields = ('id', 'is_superuser', 'user_permissions', 'groups')
         properties = ['desc', 'is_employee', 'is_manager']
@@ -40,9 +42,12 @@ class UserSerializer(ModelPropertiesMixin):
     
     def create(self, validated_data):
         password = validated_data.pop('password', None)
+        if not password:
+            raise serializers.ValidationError({'password': 'Password is required when creating a user.'})
+        # Validate password using Django's password validators
+        validate_password(password)
         user = CustomUser(**validated_data)
-        if password:
-            user.set_password(password)
+        user.set_password(password)
         user.save()
         return user
     

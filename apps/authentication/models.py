@@ -20,7 +20,7 @@ class CustomUser(AbstractUser):
     layout_preference = models.CharField(
         max_length=10,
         choices=[('top', 'Top'), ('side', 'Side')],
-        default='side'
+        default='top'
     )
     allowed_pages = models.JSONField(default=list, blank=True)
     last_connected = models.DateTimeField(null=True, blank=True)

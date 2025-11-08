@@ -13,4 +13,5 @@ django-polymorphic>=3.1.0
 graphene-file-upload>=1.3.0
 xhtml2pdf>=0.2.11
 psycopg2-binary>=2.9.9
+requests>=2.31.0
 

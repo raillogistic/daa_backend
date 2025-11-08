@@ -32,8 +32,8 @@ class CategoryDocumentSerializer(ModelPropertiesMixin):
         properties = []
         
         expandable_fields = {
-            'category': ('products.serializers.ProductCategorySerializer', {'many': False}),
-            'document_type': ('products.serializers.DocumentTypeSerializer', {'many': False}),
+            'category': ('apps.products.serializers.ProductCategorySerializer', {'many': False}),
+            'document_type': ('apps.products.serializers.DocumentTypeSerializer', {'many': False}),
         }
 
 

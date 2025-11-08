@@ -47,3 +47,5 @@ class EmailLogSerializer(ModelPropertiesMixin):
     def get_status_display(self, obj):
         """Get human-readable status"""
         return obj.get_status_display()
+
+

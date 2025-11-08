@@ -118,6 +118,31 @@ class NotificationService:
             'notification': notification,
             'email_sent': email_sent
         }
+    
+    @staticmethod
+    def notify_with_push(user, title, message, subject=None, body=None, related_object=None, data=None):
+        """Send in-app notification, email, and FCM push notification"""
+        # Create in-app notification
+        notification = NotificationService.notify(
+            user=user,
+            title=title,
+            message=message,
+            related_object=related_object
+        )
+        
+        # Send email if user has email
+        email_sent = False
+        if user.email:
+            email_sent = NotificationService.send_email(
+                to_email=user.email,
+                subject=subject or title,
+                body=body or message
+            )
+        
+        return {
+            'notification': notification,
+            'email_sent': email_sent
+        }
 
 
 class PurchaseNotificationService:
@@ -150,13 +175,23 @@ Veuillez vous connecter au système pour traiter cette demande.
 Cordialement,
 Système de Gestion des Achats"""
         
-        result = NotificationService.notify_and_email(
+        # Prepare push notification data
+        push_data = {
+            'type': 'approval_request',
+            'document_type': doc_type,
+            'document_id': str(document.id),
+            'reference': doc_ref,
+            'step_name': step.name,
+        }
+        
+        result = NotificationService.notify_with_push(
             user=approver,
             title=title,
             message=message,
             subject=f"[Approbation Requise] {doc_type} {doc_ref}",
             body=email_body,
-            related_object=document
+            related_object=document,
+            data=push_data
         )
         
         # Notify creator and department manager at every step

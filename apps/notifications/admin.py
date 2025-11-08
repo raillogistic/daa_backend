@@ -85,3 +85,4 @@ class EmailLogAdmin(admin.ModelAdmin):
             obj.get_status_display()
         )
     status_badge.short_description = 'Statut'
+

@@ -63,7 +63,7 @@ INSTALLED_APPS = [
     'apps.references',
     'apps.workflow',
     'apps.purchase',
-    'apps.products',
+    'apps.products.apps.ProductsConfig',
 ]
 
 

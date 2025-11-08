@@ -65,26 +65,23 @@ class PurchaseRequestViewSet(viewsets.ModelViewSet):
         user = request.user
         purchase_request_ct = ContentType.objects.get_for_model(PurchaseRequest)
         
-        # Get all approval instances for purchase requests that are not complete/rejected
-        approval_instances = ApprovalInstance.objects.filter(
-            content_type=purchase_request_ct,
-            is_complete=False,
-            is_rejected=False
-        ).select_related('workflow', 'content_type')
-        
-        # Filter to instances where current user is the pending approver
-        pending_request_ids = []
-        for instance in approval_instances:
-            current_step = instance.get_current_step()
-            if current_step and current_step.approver == user:
-                pending_request_ids.append(instance.object_id)
+        # Use ApprovalHistory records directly - these are what trigger notifications
+        # If there's a pending ApprovalHistory for this user and the instance is not complete/rejected,
+        # the user has a pending approval regardless of workflow state changes
+        pending_request_ids = ApprovalHistory.objects.filter(
+            approval_instance__content_type=purchase_request_ct,
+            approval_instance__is_complete=False,
+            approval_instance__is_rejected=False,
+            action='pending',
+            approver=user
+        ).values_list('approval_instance__object_id', flat=True).distinct()
         
         # Get the purchase requests
-        queryset = PurchaseRequest.objects.filter(id__in=pending_request_ids)
+        queryset = PurchaseRequest.objects.filter(id__in=pending_request_ids) if pending_request_ids else PurchaseRequest.objects.none()
         
-        # Apply department filter for non-staff users and non-DAA users
-        if not user.is_staff and not getattr(user, 'is_direction_des_achat', False) and user.department:
-            queryset = queryset.filter(department=user.department)
+        # Note: We don't apply department filter here because if a user is an approver,
+        # they should see all requests pending their approval regardless of department.
+        # The workflow step approver assignment already ensures proper access control.
         
         # Apply expansions
         if is_expanded(request, 'creator'):
@@ -110,32 +107,29 @@ class PurchaseRequestViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['get'], permission_classes=[IsAuthenticated])
     def approved_by_me_but_pending(self, request):
         """Get purchase requests that user has approved or rejected (approval history)"""
-        from apps.workflow.models import ApprovalInstance, ApprovalHistory
+        from apps.workflow.models import ApprovalHistory
         from django.contrib.contenttypes.models import ContentType
         
         user = request.user
         purchase_request_ct = ContentType.objects.get_for_model(PurchaseRequest)
         
-        # Get approval instances where user has approved or rejected at least one step
-        user_history = ApprovalHistory.objects.filter(
+        # Get all purchase request IDs where user has approved or rejected at least one step
+        # This shows ALL requests the user has acted on, regardless of final status:
+        # - Fully approved requests (status='approved')
+        # - Requests still in approval (status='in_approval')
+        # - Rejected requests (status='rejected')
+        request_ids = ApprovalHistory.objects.filter(
+            approval_instance__content_type=purchase_request_ct,
             approver=user,
             action__in=['approved', 'rejected']
-        ).values_list('approval_instance_id', flat=True).distinct()
+        ).values_list('approval_instance__object_id', flat=True).distinct()
         
-        approval_instances = ApprovalInstance.objects.filter(
-            id__in=user_history,
-            content_type=purchase_request_ct
-        ).select_related('workflow', 'content_type')
-        
-        # Get the purchase request IDs
-        request_ids = approval_instances.values_list('object_id', flat=True).distinct()
-        
-        # Get the purchase requests
+        # Get all purchase requests where user has approval history
+        # No status filter - show all requests user has acted on
         queryset = PurchaseRequest.objects.filter(id__in=request_ids)
         
-        # Apply department filter for non-staff users and non-DAA users
-        if not user.is_staff and not getattr(user, 'is_direction_des_achat', False) and user.department:
-            queryset = queryset.filter(department=user.department)
+        # Note: We don't apply department filter here because if a user has approved/rejected
+        # a request, they should be able to see it in their history regardless of department.
         
         # Apply expansions
         if is_expanded(request, 'creator'):
@@ -278,17 +272,41 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
 
 
     def get_queryset(self):
+        from apps.workflow.models import ApprovalInstance, ApprovalHistory
+        from django.contrib.contenttypes.models import ContentType
+        from django.db.models import Q
+        
         queryset = PurchaseOrder.objects.all()
         
         # Filter by department - users only see their department's orders (unless staff)
+        # However, approvers should also see orders they need to approve, regardless of department
         user = self.request.user
         if not user.is_staff:
-            # Check if user has a department assigned
+            purchase_order_ct = ContentType.objects.get_for_model(PurchaseOrder)
+            
+            # Get order IDs where user is an approver (pending or has approval history)
+            approver_order_ids = list(ApprovalHistory.objects.filter(
+                approval_instance__content_type=purchase_order_ct,
+                approver=user
+            ).values_list('approval_instance__object_id', flat=True).distinct())
+            
+            # Build query: order in user's department OR order is being approved by user
             if user.department:
-                queryset = queryset.filter(department=user.department)
+                if approver_order_ids:
+                    queryset = queryset.filter(
+                        Q(department=user.department) |
+                        Q(id__in=approver_order_ids)
+                    )
+                else:
+                    # No orders to approve, only show department orders
+                    queryset = queryset.filter(department=user.department)
             else:
-                # If user has no department, show nothing
-                queryset = queryset.none()
+                # If user has no department, only show orders they're approving
+                if approver_order_ids:
+                    queryset = queryset.filter(id__in=approver_order_ids)
+                else:
+                    # No department and no orders to approve, show nothing
+                    queryset = queryset.none()
         
         if is_expanded(self.request, 'creator'):
             queryset = queryset.select_related('creator') 
@@ -345,6 +363,60 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
             }, status=status.HTTP_400_BAD_REQUEST)
     
     @action(detail=True, methods=['get'], permission_classes=[IsAuthenticated])
+    def category_violations(self, request, pk=None):
+        """Get category limit violations for this purchase order"""
+        order = self.get_object()
+        violations = order.validate_category_limits()
+        
+        # Serialize violations for API response
+        violations_data = {}
+        for cat_id, violation in violations.items():
+            violations_data[cat_id] = {
+                'category': {
+                    'id': violation['category'].id,
+                    'name': violation['category'].name,
+                    'reference': violation['category'].reference,
+                },
+                'exceeded': violation['exceeded'],
+                'current_amount': float(violation['current_amount']),
+                'historical_amount': float(violation['historical_amount']),
+                'total_amount': float(violation['total_amount']),
+                'limit': float(violation['limit']),
+                'warning_message': violation['warning_message'],
+                'required_documents': [
+                    {
+                        'id': cat_doc.document_type.id,
+                        'name': cat_doc.document_type.name,
+                        'code': cat_doc.document_type.code,
+                    }
+                    for cat_doc in violation['required_documents']
+                ],
+            }
+        
+        # Check which required documents are attached
+        attached_doc_types = set(
+            order.attachments.values_list('document_type_id', flat=True)
+        )
+        
+        # Mark which required documents are missing
+        missing_documents = []
+        for cat_id, violation_data in violations_data.items():
+            for doc in violation_data['required_documents']:
+                if doc['id'] not in attached_doc_types:
+                    missing_documents.append({
+                        'category_id': int(cat_id),
+                        'category_name': violation_data['category']['name'],
+                        'document': doc,
+                    })
+        
+        return Response({
+            'violations': violations_data,
+            'has_violations': bool(violations),
+            'missing_documents': missing_documents,
+            'all_documents_attached': order.check_required_documents() if violations else True,
+        })
+    
+    @action(detail=True, methods=['get'], permission_classes=[IsAuthenticated])
     def approval_status(self, request, pk=None):
         """Get approval status and history"""
         order = self.get_object()
@@ -383,26 +455,23 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
         user = request.user
         purchase_order_ct = ContentType.objects.get_for_model(PurchaseOrder)
         
-        # Get all approval instances for purchase orders that are not complete/rejected
-        approval_instances = ApprovalInstance.objects.filter(
-            content_type=purchase_order_ct,
-            is_complete=False,
-            is_rejected=False
-        ).select_related('workflow', 'content_type')
-        
-        # Filter to instances where current user is the pending approver
-        pending_order_ids = []
-        for instance in approval_instances:
-            current_step = instance.get_current_step()
-            if current_step and current_step.approver == user:
-                pending_order_ids.append(instance.object_id)
+        # Use ApprovalHistory records directly - these are what trigger notifications
+        # If there's a pending ApprovalHistory for this user and the instance is not complete/rejected,
+        # the user has a pending approval regardless of workflow state changes
+        pending_order_ids = ApprovalHistory.objects.filter(
+            approval_instance__content_type=purchase_order_ct,
+            approval_instance__is_complete=False,
+            approval_instance__is_rejected=False,
+            action='pending',
+            approver=user
+        ).values_list('approval_instance__object_id', flat=True).distinct()
         
         # Get the purchase orders
-        queryset = PurchaseOrder.objects.filter(id__in=pending_order_ids)
+        queryset = PurchaseOrder.objects.filter(id__in=pending_order_ids) if pending_order_ids else PurchaseOrder.objects.none()
         
-        # Apply department filter for non-staff users and non-DAA users
-        if not user.is_staff and not getattr(user, 'is_direction_des_achat', False) and user.department:
-            queryset = queryset.filter(department=user.department)
+        # Note: We don't apply department filter here because if a user is an approver,
+        # they should see all orders pending their approval regardless of department.
+        # The workflow step approver assignment already ensures proper access control.
         
         # Apply expansions
         if is_expanded(request, 'creator'):
@@ -430,32 +499,29 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['get'], permission_classes=[IsAuthenticated])
     def approved_by_me_but_pending(self, request):
         """Get purchase orders that user has approved or rejected (approval history)"""
-        from apps.workflow.models import ApprovalInstance, ApprovalHistory
+        from apps.workflow.models import ApprovalHistory
         from django.contrib.contenttypes.models import ContentType
         
         user = request.user
         purchase_order_ct = ContentType.objects.get_for_model(PurchaseOrder)
         
-        # Get approval instances where user has approved or rejected at least one step
-        user_history = ApprovalHistory.objects.filter(
+        # Get all purchase order IDs where user has approved or rejected at least one step
+        # This shows ALL orders the user has acted on, regardless of final status:
+        # - Fully approved orders (status='approved')
+        # - Orders still in approval (status='in_approval')
+        # - Rejected orders (status='rejected')
+        order_ids = ApprovalHistory.objects.filter(
+            approval_instance__content_type=purchase_order_ct,
             approver=user,
             action__in=['approved', 'rejected']
-        ).values_list('approval_instance_id', flat=True).distinct()
+        ).values_list('approval_instance__object_id', flat=True).distinct()
         
-        approval_instances = ApprovalInstance.objects.filter(
-            id__in=user_history,
-            content_type=purchase_order_ct
-        ).select_related('workflow', 'content_type')
+        # Get all purchase orders where user has approval history
+        # No status filter - show all orders user has acted on
+        queryset = PurchaseOrder.objects.filter(id__in=order_ids)
         
-        # Get the purchase order IDs from approval instances
-        order_ids_from_approvals = approval_instances.values_list('object_id', flat=True).distinct()
-        
-        # Get orders from approval history (includes approved, in_approval, and rejected)
-        queryset = PurchaseOrder.objects.filter(id__in=order_ids_from_approvals)
-        
-        # Apply department filter for non-staff users and non-DAA users
-        if not user.is_staff and not getattr(user, 'is_direction_des_achat', False) and user.department:
-            queryset = queryset.filter(department=user.department)
+        # Note: We don't apply department filter here because if a user has approved/rejected
+        # an order, they should be able to see it in their history regardless of department.
         
         # Apply expansions
         if is_expanded(request, 'creator'):
@@ -510,6 +576,7 @@ class PurchaseOrderLineViewSet(viewsets.ModelViewSet):
 class OrderAttachmentViewSet(viewsets.ModelViewSet):
     """
     API endpoint for OrderAttachment model
+    Allows approvers to view attachments for orders they're approving
     """
     queryset = OrderAttachment.objects.all()
     serializer_class = OrderAttachmentSerializer
@@ -522,7 +589,40 @@ class OrderAttachmentViewSet(viewsets.ModelViewSet):
 
 
     def get_queryset(self):
+        from apps.workflow.models import ApprovalInstance, ApprovalHistory
+        from django.contrib.contenttypes.models import ContentType
+        from django.db.models import Q
+        
+        user = self.request.user
         queryset = OrderAttachment.objects.all()
+        
+        # Allow staff to see all attachments
+        if user.is_staff:
+            pass
+        else:
+            # For non-staff users, allow access if:
+            # 1. The attachment's order belongs to their department, OR
+            # 2. They are an approver for the order (pending or approved by them)
+            purchase_order_ct = ContentType.objects.get_for_model(PurchaseOrder)
+            
+            # Get order IDs where user is an approver (pending or approved)
+            approver_order_ids = ApprovalHistory.objects.filter(
+                approval_instance__content_type=purchase_order_ct,
+                approval_instance__is_complete=False,
+                approval_instance__is_rejected=False,
+                approver=user
+            ).values_list('approval_instance__object_id', flat=True).distinct()
+            
+            # Build query: order in user's department OR order is being approved by user
+            if user.department:
+                queryset = queryset.filter(
+                    Q(order__department=user.department) |
+                    Q(order__id__in=approver_order_ids)
+                )
+            else:
+                # If user has no department, only show orders they're approving
+                queryset = queryset.filter(order__id__in=approver_order_ids)
+        
         if is_expanded(self.request, 'order'):
             queryset = queryset.select_related('order') 
 

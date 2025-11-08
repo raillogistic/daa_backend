@@ -5,6 +5,7 @@ Generated on: 2025-11-02 11:13:25
 
 from .models import *
 from src.utils import ModelPropertiesMixin
+from rest_framework import serializers
 
 
 
@@ -48,12 +49,51 @@ class RequestAttachmentSerializer(ModelPropertiesMixin):
         model = RequestAttachment
         fields = '__all__'
         properties = []
+        read_only_fields = ('filename', 'uploaded_by', 'uploaded_at')
+        # Mark fields as not required since they're set automatically
+        extra_kwargs = {
+            'filename': {'required': False, 'allow_blank': True},
+            'uploaded_by': {'required': False},
+        }
         
         expandable_fields = {
             'request': ('apps.purchase.serializers.PurchaseRequestSerializer', {'many': False}),
             'document_type': ('apps.products.serializers.DocumentTypeSerializer', {'many': False}),
             'uploaded_by': ('apps.authentication.serializers.UserSerializer', {'many': False}),
         }
+    
+    def validate(self, attrs):
+        """Override validate to ensure filename and uploaded_by are not required"""
+        # Remove filename and uploaded_by from validation since they're set automatically
+        attrs.pop('filename', None)
+        attrs.pop('uploaded_by', None)
+        return attrs
+    
+    def create(self, validated_data):
+        """Override create to automatically set uploaded_by and filename from request"""
+        import os
+        request = self.context.get('request')
+        
+        # Set uploaded_by from request user
+        if request and hasattr(request, 'user') and request.user.is_authenticated:
+            validated_data['uploaded_by'] = request.user
+        
+        # Extract filename from file if not provided
+        file = validated_data.get('file')
+        if file:
+            # Get the original filename from the uploaded file
+            # Django's InMemoryUploadedFile and TemporaryUploadedFile have 'name' attribute
+            if hasattr(file, 'name') and file.name:
+                # Extract just the filename, not the full path
+                validated_data['filename'] = os.path.basename(file.name)
+            # Also try to get filename from request.FILES if available
+            elif request and hasattr(request, 'FILES'):
+                # If file was uploaded via multipart/form-data, check request.FILES
+                uploaded_file = request.FILES.get('file')
+                if uploaded_file and hasattr(uploaded_file, 'name'):
+                    validated_data['filename'] = os.path.basename(uploaded_file.name)
+        
+        return super().create(validated_data)
 
 
 
@@ -99,11 +139,50 @@ class OrderAttachmentSerializer(ModelPropertiesMixin):
         model = OrderAttachment
         fields = '__all__'
         properties = []
+        read_only_fields = ('filename', 'uploaded_by', 'uploaded_at')
+        # Mark fields as not required since they're set automatically
+        extra_kwargs = {
+            'filename': {'required': False, 'allow_blank': True},
+            'uploaded_by': {'required': False},
+        }
         
         expandable_fields = {
             'order': ('apps.purchase.serializers.PurchaseOrderSerializer', {'many': False}),
             'document_type': ('apps.products.serializers.DocumentTypeSerializer', {'many': False}),
             'uploaded_by': ('apps.authentication.serializers.UserSerializer', {'many': False}),
         }
+    
+    def validate(self, attrs):
+        """Override validate to ensure filename and uploaded_by are not required"""
+        # Remove filename and uploaded_by from validation since they're set automatically
+        attrs.pop('filename', None)
+        attrs.pop('uploaded_by', None)
+        return attrs
+    
+    def create(self, validated_data):
+        """Override create to automatically set uploaded_by and filename from request"""
+        import os
+        request = self.context.get('request')
+        
+        # Set uploaded_by from request user
+        if request and hasattr(request, 'user') and request.user.is_authenticated:
+            validated_data['uploaded_by'] = request.user
+        
+        # Extract filename from file if not provided
+        file = validated_data.get('file')
+        if file:
+            # Get the original filename from the uploaded file
+            # Django's InMemoryUploadedFile and TemporaryUploadedFile have 'name' attribute
+            if hasattr(file, 'name') and file.name:
+                # Extract just the filename, not the full path
+                validated_data['filename'] = os.path.basename(file.name)
+            # Also try to get filename from request.FILES if available
+            elif request and hasattr(request, 'FILES'):
+                # If file was uploaded via multipart/form-data, check request.FILES
+                uploaded_file = request.FILES.get('file')
+                if uploaded_file and hasattr(uploaded_file, 'name'):
+                    validated_data['filename'] = os.path.basename(uploaded_file.name)
+        
+        return super().create(validated_data)
 
 

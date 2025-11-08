@@ -10,6 +10,7 @@ class DocumentType(models.Model):
     active = models.BooleanField(default=True, verbose_name=_("Actif"))
 
     class Meta:
+        app_label = 'products'
         verbose_name = _("Type de document")
         verbose_name_plural = _("Types de documents")
         ordering = ['name']
@@ -43,6 +44,7 @@ class ProductCategory(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
+        app_label = 'products'
         verbose_name = _("Catégorie de produit")
         verbose_name_plural = _("Catégories de produits")
         ordering = ['name']
@@ -55,17 +57,26 @@ class ProductCategory(models.Model):
         return self.categorydocument_set.filter(required=True)
 
     def calculate_spending_with_supplier(self, supplier, exclude_request=None, exclude_order=None):
-        """Calculate historical spending for this category with specific supplier"""
+        """Calculate historical spending for this category with specific supplier in the current year"""
         from django.db.models import Sum
+        from django.utils import timezone
         from apps.purchase.models import PurchaseOrderLine
         
-        # Sum from approved Purchase Orders with this supplier
+        # Get current year start and end dates
+        now = timezone.now()
+        year_start = timezone.datetime(now.year, 1, 1, tzinfo=timezone.get_current_timezone())
+        year_end = timezone.datetime(now.year, 12, 31, 23, 59, 59, 999999, tzinfo=timezone.get_current_timezone())
+        
+        # Sum from approved Purchase Orders with this supplier in the current year
         # Note: PurchaseRequests don't have suppliers, so they're not included
         # in supplier-specific spending calculations
         po_lines = PurchaseOrderLine.objects.filter(
             category=self,
             order__supplier=supplier,
-            order__status='approved'
+            order__status='approved',
+            order__approved_at__isnull=False,
+            order__approved_at__gte=year_start,
+            order__approved_at__lte=year_end
         )
         
         if exclude_order:
@@ -101,6 +112,7 @@ class CategoryDocument(models.Model):
     order = models.IntegerField(default=0, verbose_name=_("Ordre"))
 
     class Meta:
+        app_label = 'products'
         verbose_name = _("Document requis")
         verbose_name_plural = _("Documents requis")
         ordering = ['order', 'document_type__name']

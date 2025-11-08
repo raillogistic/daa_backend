@@ -184,15 +184,37 @@ def generate_filter_set(selected_model):
             label_base = field.verbose_name.capitalize() if field.verbose_name else field.name.replace('_', ' ').capitalize()
 
             if isinstance(field, models.ForeignKey):
-                # Recursive call for related fields
+                # For ForeignKey fields, determine the database field name
+                # Django stores FK as {field}_id in the database
+                if prefix:
+                    # When we have a prefix (recursive call), use the full path
+                    # e.g., if prefix='category__' and field='parent', filter_name='category__parent'
+                    # then db_field_name should be 'category__parent_id'
+                    db_field_name = f'{filter_name}_id'
+                else:
+                    # For root level FK fields (no prefix), use the _id suffix directly
+                    # e.g., field='category' -> db_field_name='category_id'
+                    db_field_name = f'{field.name}_id'
+                
+                # Add direct filter by field name (e.g., category=1 filters by category_id=1)
+                # This allows filtering like ?category=1 in the API
+                DynamicFilterSet.base_filters[filter_name] = django_filters.NumberFilter(
+                    field_name=db_field_name,
+                    lookup_expr='exact',
+                    label=f"{label_base} (ID)"
+                )
+                # Recursive call for related fields (e.g., category__name, document_type__name)
+                # This creates filters like category__name, category__reference, etc.
+                # It also handles nested ForeignKeys if the related model has them
                 add_filters(field.related_model, f'{filter_name}__', processed_models)
+                # Add "in" filter for multiple IDs (e.g., category__in=1,2,3)
                 DynamicFilterSet.base_filters[f'{filter_name}__in'] = django_filters.BaseInFilter(
-                    field_name=f'{filter_name}__id',
+                    field_name=db_field_name,
                     lookup_expr='in',
                     label=f"{label_base} (in list)"
                 )
                 DynamicFilterSet.base_filters[f'{filter_name}__not_in'] = django_filters.BaseInFilter(
-                    field_name=f'{filter_name}__id',
+                    field_name=db_field_name,
                     lookup_expr='in',
                     exclude=True,
                     label=f"{label_base} (not in list)"

@@ -30,7 +30,7 @@ class Supplier(models.Model):
         return self.name
 
     def get_total_spending(self, category=None):
-        """Calculate total spending with this supplier"""
+        """Calculate total spending with this supplier (HT - excluding tax)"""
         from apps.purchase.models import PurchaseOrder
         
         orders = PurchaseOrder.objects.filter(
@@ -39,35 +39,40 @@ class Supplier(models.Model):
         )
         
         if category:
+            # Calculate category total HT (before tax, after line discounts)
             total = 0
             for order in orders:
-                total += order.get_category_total(category)
+                # Sum line totals before TVA for this category
+                for line in order.lines.filter(category=category):
+                    total += float(line.get_line_total_before_tva())
             return total
         
-        return sum(order.get_total_amount() for order in orders)
+        # Use total before TVA (HT) instead of total amount (TTC)
+        return sum(float(order.get_total_before_tva()) for order in orders)
 
     def get_spending_by_category(self):
-        """Get spending breakdown by category"""
+        """Get spending breakdown by category (HT - excluding tax)"""
         from apps.purchase.models import PurchaseOrderLine
-        from django.db.models import Sum
         
         spending = {}
         lines = PurchaseOrderLine.objects.filter(
             order__supplier=self,
             order__status='approved'
-        ).values('category__name').annotate(total=Sum('subtotal'))
+        ).select_related('category')
         
         for line in lines:
-            spending[line['category__name']] = line['total']
+            category_name = line.category.name if line.category else 'Unknown'
+            if category_name not in spending:
+                spending[category_name] = 0
+            # Use line total before TVA (accounts for line-level discounts)
+            spending[category_name] += float(line.get_line_total_before_tva())
         
         return spending
 
     def get_history_with_spending_by_category_per_year(self):
-        """Get supplier history with spending breakdown by category per year"""
+        """Get supplier history with spending breakdown by category per year (HT - excluding tax)"""
         from apps.purchase.models import PurchaseOrder, PurchaseOrderLine
-        from django.db.models import Sum, Q
         from django.utils import timezone
-        from datetime import datetime
         
         # Get all approved purchase orders for this supplier
         orders = PurchaseOrder.objects.filter(
@@ -102,7 +107,9 @@ class Supplier(models.Model):
             if category_name not in spending_by_year_category[year]:
                 spending_by_year_category[year][category_name] = 0
             
-            spending_by_year_category[year][category_name] += float(line.subtotal)
+            # Use line total before TVA (HT) instead of subtotal
+            # This accounts for line-level discounts
+            spending_by_year_category[year][category_name] += float(line.get_line_total_before_tva())
         
         # Format order history
         order_history = []
@@ -113,7 +120,8 @@ class Supplier(models.Model):
                 'order_number': order.order_number,
                 'title': order.title,
                 'status': order.status,
-                'total_amount': float(order.get_total_amount()),
+                # Use total before TVA (HT) instead of total amount (TTC)
+                'total_amount': float(order.get_total_before_tva()),
                 'approved_at': order.approved_at.isoformat() if order.approved_at else None,
                 'created_at': order.created_at.isoformat(),
                 'department': order.department.name if order.department else None,

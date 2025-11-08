@@ -351,7 +351,8 @@ class PurchaseRequestLine(models.Model):
     
     quantity = models.DecimalField(
         max_digits=10, 
-        decimal_places=2, 
+        decimal_places=2,
+        default=1,
         verbose_name=_("Quantité")
     )
     unit_price = models.DecimalField(
@@ -864,7 +865,8 @@ class PurchaseOrderLine(models.Model):
     
     quantity = models.DecimalField(
         max_digits=10, 
-        decimal_places=2, 
+        decimal_places=2,
+        default=1,
         verbose_name=_("Quantité")
     )
     unit_price = models.DecimalField(

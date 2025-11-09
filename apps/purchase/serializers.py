@@ -186,3 +186,46 @@ class OrderAttachmentSerializer(ModelPropertiesMixin):
         return super().create(validated_data)
 
 
+
+class DeliveryConfirmationSerializer(ModelPropertiesMixin):
+    class Meta:
+        model = DeliveryConfirmation
+        fields = '__all__'
+        properties = []
+        read_only_fields = ('confirmed_by', 'created_at', 'updated_at')
+        
+        expandable_fields = {
+            'order': ('apps.purchase.serializers.PurchaseOrderSerializer', {'many': False}),
+            'line': ('apps.purchase.serializers.PurchaseOrderLineSerializer', {'many': False}),
+            'confirmed_by': ('apps.authentication.serializers.UserSerializer', {'many': False}),
+        }
+    
+    def create(self, validated_data):
+        """Override create to automatically set confirmed_by from request user"""
+        request = self.context.get('request')
+        if request and hasattr(request, 'user') and request.user.is_authenticated:
+            validated_data['confirmed_by'] = request.user
+        return super().create(validated_data)
+
+
+
+class DeliveryNoteSerializer(ModelPropertiesMixin):
+    class Meta:
+        model = DeliveryNote
+        fields = '__all__'
+        properties = []
+        read_only_fields = ('created_by', 'created_at', 'updated_at')
+        
+        expandable_fields = {
+            'order': ('apps.purchase.serializers.PurchaseOrderSerializer', {'many': False}),
+            'created_by': ('apps.authentication.serializers.UserSerializer', {'many': False}),
+        }
+    
+    def create(self, validated_data):
+        """Override create to automatically set created_by from request user"""
+        request = self.context.get('request')
+        if request and hasattr(request, 'user') and request.user.is_authenticated:
+            validated_data['created_by'] = request.user
+        return super().create(validated_data)
+
+

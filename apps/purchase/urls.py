@@ -6,7 +6,7 @@ Generated on: 2025-11-02 11:13:25
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 
-from .views import PurchaseRequestViewSet, PurchaseRequestLineViewSet, RequestAttachmentViewSet, PurchaseOrderViewSet, PurchaseOrderLineViewSet, OrderAttachmentViewSet
+from .views import PurchaseRequestViewSet, PurchaseRequestLineViewSet, RequestAttachmentViewSet, PurchaseOrderViewSet, PurchaseOrderLineViewSet, OrderAttachmentViewSet, DeliveryConfirmationViewSet, DeliveryNoteViewSet
 
 
 app_name = 'purchase'
@@ -20,6 +20,8 @@ router.register(r'request-attachment', RequestAttachmentViewSet, basename='reque
 router.register(r'purchase-order', PurchaseOrderViewSet, basename='purchase-order')
 router.register(r'purchase-order-line', PurchaseOrderLineViewSet, basename='purchase-order-line')
 router.register(r'order-attachment', OrderAttachmentViewSet, basename='order-attachment')
+router.register(r'delivery-confirmation', DeliveryConfirmationViewSet, basename='delivery-confirmation')
+router.register(r'delivery-note', DeliveryNoteViewSet, basename='delivery-note')
 
 urlpatterns = [
     path('', include(router.urls)),

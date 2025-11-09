@@ -13,6 +13,15 @@ from rest_framework.filters import SearchFilter, OrderingFilter
 from rest_framework.response import Response
 from rest_framework.decorators import action
 from rest_flex_fields import is_expanded
+from django.db import transaction
+from django.utils import timezone
+from decimal import Decimal
+from django.template.loader import render_to_string, get_template
+from django.http import HttpResponse
+from io import BytesIO
+from apps.core.models import CompanySettings
+from src.utils import decimalToText, getCompanyLogoUrl
+from xhtml2pdf import pisa
 
 
 
@@ -199,6 +208,58 @@ class PurchaseRequestViewSet(viewsets.ModelViewSet):
             },
             'can_approve': can_approve and not approval_instance.is_complete and not approval_instance.is_rejected
         })
+    
+    @action(detail=True, methods=['get'], permission_classes=[IsAuthenticated])
+    def print_pdf(self, request, pk=None):
+        """Generate and return PDF for purchase request"""
+        purchase_request = self.get_object()
+        lines = purchase_request.lines.all().order_by('sequence', 'id')
+        
+        # Get company settings
+        company = CompanySettings.load()
+        logo_data_uri = getCompanyLogoUrl()
+        
+        # Calculate totals - PurchaseRequest doesn't have TVA fields, so just sum subtotals
+        total_amount = purchase_request.get_total_amount()
+        total_before_tva = total_amount
+        total_tva = Decimal('0')
+        
+        # Convert amount to words
+        amount_in_words = decimalToText(float(total_amount))
+        
+        # Prepare context
+        context = {
+            'request': purchase_request,
+            'lines': lines,
+            'company': company,
+            'logo_data_uri': logo_data_uri,
+            'department': purchase_request.department,
+            'creator': purchase_request.creator,
+            'total_before_tva': total_before_tva,
+            'total_tva': total_tva,
+            'total_amount': total_amount,
+            'amount_in_words': amount_in_words,
+        }
+        
+        # Render HTML template
+        html_string = render_to_string('purchase/purchase_request_pdf.html', context)
+        
+        # Generate PDF using xhtml2pdf
+        result = BytesIO()
+        html_bytes = html_string.encode("UTF-8")
+        pdf = pisa.pisaDocument(BytesIO(html_bytes), result, encoding='UTF-8')
+        
+        if pdf.err:
+            return Response({
+                'error': 'Error generating PDF',
+                'status': 'error'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+        # Create response
+        response = HttpResponse(result.getvalue(), content_type='application/pdf')
+        filename = f'Demande_d_Achat_{purchase_request.request_number or purchase_request.reference or "DRAFT"}.pdf'
+        response['Content-Disposition'] = f'inline; filename="{filename}"'
+        return response
 
 
 
@@ -545,6 +606,110 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
         
         serializer = self.get_serializer(queryset, many=True)
         return Response(serializer.data)
+    
+    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    def confirm_delivery_all_lines(self, request, pk=None):
+        """Confirm delivery for all lines at once with a single receiving date"""
+        order = self.get_object()
+        
+        received_date = request.data.get('received_date')
+        if not received_date:
+            return Response({
+                'error': 'received_date is required',
+                'status': 'error'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+            with transaction.atomic():
+                confirmations = []
+                lines = order.lines.all()
+                
+                for line in lines:
+                    # Calculate remaining quantity to receive
+                    remaining = line.get_remaining_quantity()
+                    
+                    if remaining > 0:
+                        confirmation = DeliveryConfirmation.objects.create(
+                            order=order,
+                            line=line,
+                            received_quantity=remaining,
+                            received_date=received_date,
+                            delivery_note_number=request.data.get('delivery_note_number', ''),
+                            confirmed_by=request.user,
+                            notes=request.data.get('notes', '')
+                        )
+                        confirmations.append(confirmation)
+                
+                if not confirmations:
+                    return Response({
+                        'message': 'Toutes les lignes ont déjà été reçues',
+                        'status': 'info'
+                    })
+                
+                serializer = DeliveryConfirmationSerializer(confirmations, many=True, context={'request': request})
+                return Response({
+                    'message': f'{len(confirmations)} confirmation(s) de livraison créée(s)',
+                    'confirmations': serializer.data,
+                    'status': 'success'
+                })
+        except Exception as e:
+            return Response({
+                'error': str(e),
+                'status': 'error'
+            }, status=status.HTTP_400_BAD_REQUEST)
+    
+    @action(detail=True, methods=['get'], permission_classes=[IsAuthenticated])
+    def print_pdf(self, request, pk=None):
+        """Generate and return PDF for purchase order"""
+        order = self.get_object()
+        lines = order.lines.all().order_by('sequence', 'id')
+        
+        # Get company settings
+        company = CompanySettings.load()
+        logo_data_uri = getCompanyLogoUrl()
+        
+        # Calculate totals
+        total_before_tva = order.get_total_before_tva()
+        total_tva = order.get_order_tva_amount()
+        total_amount = order.get_total_amount()
+        
+        # Convert amount to words
+        amount_in_words = decimalToText(float(total_amount))
+        
+        # Prepare context
+        context = {
+            'order': order,
+            'lines': lines,
+            'company': company,
+            'logo_data_uri': logo_data_uri,
+            'supplier': order.supplier,
+            'department': order.department,
+            'creator': order.creator,
+            'total_before_tva': total_before_tva,
+            'total_tva': total_tva,
+            'total_amount': total_amount,
+            'amount_in_words': amount_in_words,
+        }
+        
+        # Render HTML template
+        html_string = render_to_string('purchase/purchase_order_pdf.html', context)
+        
+        # Generate PDF using xhtml2pdf
+        result = BytesIO()
+        html_bytes = html_string.encode("UTF-8")
+        pdf = pisa.pisaDocument(BytesIO(html_bytes), result, encoding='UTF-8')
+        
+        if pdf.err:
+            return Response({
+                'error': 'Error generating PDF',
+                'status': 'error'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+        # Create response
+        response = HttpResponse(result.getvalue(), content_type='application/pdf')
+        filename = f'Bon_de_Commande_{order.order_number or order.reference or "DRAFT"}.pdf'
+        response['Content-Disposition'] = f'inline; filename="{filename}"'
+        return response
 
 
 
@@ -633,5 +798,53 @@ class OrderAttachmentViewSet(viewsets.ModelViewSet):
             queryset = queryset.select_related('uploaded_by') 
 
 
+        return queryset
+
+
+
+class DeliveryConfirmationViewSet(viewsets.ModelViewSet):
+    """
+    API endpoint for DeliveryConfirmation model
+    """
+    queryset = DeliveryConfirmation.objects.all()
+    serializer_class = DeliveryConfirmationSerializer
+    permission_classes = [IsAuthenticated]
+    filterset_class = DeliveryConfirmationFilter
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    search_fields = []
+    ordering_fields = ['id']
+    ordering = ['-received_date', '-created_at']
+
+    def get_queryset(self):
+        queryset = DeliveryConfirmation.objects.all()
+        if is_expanded(self.request, 'order'):
+            queryset = queryset.select_related('order')
+        if is_expanded(self.request, 'line'):
+            queryset = queryset.select_related('line')
+        if is_expanded(self.request, 'confirmed_by'):
+            queryset = queryset.select_related('confirmed_by')
+        return queryset
+
+
+
+class DeliveryNoteViewSet(viewsets.ModelViewSet):
+    """
+    API endpoint for DeliveryNote model
+    """
+    queryset = DeliveryNote.objects.all()
+    serializer_class = DeliveryNoteSerializer
+    permission_classes = [IsAuthenticated]
+    filterset_class = DeliveryNoteFilter
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    search_fields = ['note_number', 'notes']
+    ordering_fields = ['id']
+    ordering = ['-delivery_date', '-created_at']
+
+    def get_queryset(self):
+        queryset = DeliveryNote.objects.all()
+        if is_expanded(self.request, 'order'):
+            queryset = queryset.select_related('order')
+        if is_expanded(self.request, 'created_by'):
+            queryset = queryset.select_related('created_by')
         return queryset
 

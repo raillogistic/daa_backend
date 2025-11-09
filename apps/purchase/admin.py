@@ -3,7 +3,8 @@ from django.utils.html import format_html
 from django.contrib import messages
 from .models import (
     PurchaseRequest, PurchaseRequestLine, RequestAttachment,
-    PurchaseOrder, PurchaseOrderLine, OrderAttachment
+    PurchaseOrder, PurchaseOrderLine, OrderAttachment,
+    DeliveryConfirmation, DeliveryNote
 )
 
 
@@ -398,3 +399,65 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
                     f"{order.reference} - No violations",
                     messages.INFO
                 )
+
+
+# =============== Delivery Confirmation Admin ===============
+
+@admin.register(DeliveryConfirmation)
+class DeliveryConfirmationAdmin(admin.ModelAdmin):
+    list_display = ['id', 'order', 'line', 'received_quantity', 
+                    'received_date', 'confirmed_by', 'created_at']
+    list_filter = ['received_date', 'created_at']
+    search_fields = ['order__order_number', 'order__reference', 
+                     'line__product_description', 'confirmed_by__username']
+    readonly_fields = ['confirmed_by', 'created_at', 'updated_at']
+    ordering = ['-received_date', '-created_at']
+    
+    fieldsets = (
+        ('Informations Générales', {
+            'fields': ('order', 'line', 'received_quantity', 'received_date')
+        }),
+        ('Métadonnées', {
+            'fields': ('confirmed_by', 'created_at', 'updated_at')
+        }),
+        ('Notes', {
+            'fields': ('notes',),
+            'classes': ('collapse',)
+        }),
+    )
+    
+    def save_model(self, request, obj, form, change):
+        if not change:  # Only set on creation
+            obj.confirmed_by = request.user
+        super().save_model(request, obj, form, change)
+
+
+# =============== Delivery Note Admin ===============
+
+@admin.register(DeliveryNote)
+class DeliveryNoteAdmin(admin.ModelAdmin):
+    list_display = ['id', 'order', 'note_number', 'delivery_date', 
+                    'created_by', 'created_at']
+    list_filter = ['delivery_date', 'created_at']
+    search_fields = ['order__order_number', 'order__reference', 
+                     'note_number', 'created_by__username']
+    readonly_fields = ['created_by', 'created_at', 'updated_at']
+    ordering = ['-delivery_date', '-created_at']
+    
+    fieldsets = (
+        ('Informations Générales', {
+            'fields': ('order', 'note_number', 'delivery_date')
+        }),
+        ('Métadonnées', {
+            'fields': ('created_by', 'created_at', 'updated_at')
+        }),
+        ('Notes', {
+            'fields': ('notes',),
+            'classes': ('collapse',)
+        }),
+    )
+    
+    def save_model(self, request, obj, form, change):
+        if not change:  # Only set on creation
+            obj.created_by = request.user
+        super().save_model(request, obj, form, change)

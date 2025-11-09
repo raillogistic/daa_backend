@@ -894,9 +894,30 @@ class PurchaseOrderLine(models.Model):
         verbose_name=_("TVA activée")
     )
     
+    # Delivery tracking
+    received_quantity = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=0,
+        verbose_name=_("Quantité reçue"),
+        help_text=_("Quantité totale reçue pour cette ligne")
+    )
+    
     notes = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    
+    def get_remaining_quantity(self):
+        """Calculate remaining quantity to be received"""
+        return max(Decimal('0'), self.quantity - self.received_quantity)
+    
+    def is_fully_received(self):
+        """Check if line is fully received"""
+        return self.received_quantity >= self.quantity
+    
+    def is_partially_received(self):
+        """Check if line is partially received"""
+        return self.received_quantity > 0 and self.received_quantity < self.quantity
 
     class Meta:
         verbose_name = _("Ligne de commande")
@@ -981,3 +1002,166 @@ class OrderAttachment(models.Model):
         if not self.filename:
             self.filename = self.file.name
         super().save(*args, **kwargs)
+
+
+class DeliveryConfirmation(models.Model):
+    """Delivery Confirmation - tracks individual deliveries for purchase order lines"""
+    order = models.ForeignKey(
+        PurchaseOrder,
+        on_delete=models.CASCADE,
+        related_name='delivery_confirmations',
+        verbose_name=_("Bon de commande")
+    )
+    line = models.ForeignKey(
+        PurchaseOrderLine,
+        on_delete=models.CASCADE,
+        related_name='delivery_confirmations',
+        verbose_name=_("Ligne de commande")
+    )
+    received_quantity = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        verbose_name=_("Quantité reçue"),
+        help_text=_("Quantité reçue lors de cette livraison")
+    )
+    received_date = models.DateField(
+        verbose_name=_("Date de réception"),
+        help_text=_("Date à laquelle la livraison a été reçue")
+    )
+    delivery_note_number = models.CharField(
+        max_length=100,
+        blank=True,
+        null=True,
+        verbose_name=_("Numéro de bon de livraison"),
+        help_text=_("Numéro du bon de livraison fourni par le fournisseur")
+    )
+    confirmed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='confirmed_deliveries',
+        verbose_name=_("Confirmé par")
+    )
+    notes = models.TextField(
+        blank=True,
+        null=True,
+        verbose_name=_("Notes"),
+        help_text=_("Notes sur cette livraison")
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Confirmation de livraison")
+        verbose_name_plural = _("Confirmations de livraison")
+        ordering = ['-received_date', '-created_at']
+
+    def __str__(self):
+        return f"{self.order.order_number or 'DRAFT'} - {self.line.product_description} - {self.received_quantity} - {self.received_date}"
+
+    def clean(self):
+        """Validate delivery confirmation"""
+        if self.received_quantity <= 0:
+            raise ValidationError(_("La quantité reçue doit être supérieure à 0"))
+        
+        # Calculate total received quantity including this confirmation
+        total_received = self.line.delivery_confirmations.exclude(
+            id=self.id if self.id else None
+        ).aggregate(
+            total=models.Sum('received_quantity')
+        )['total'] or Decimal('0')
+        
+        total_received += self.received_quantity
+        
+        if total_received > self.line.quantity:
+            raise ValidationError(
+                _("La quantité totale reçue ne peut pas dépasser la quantité commandée. "
+                  f"Quantité commandée: {self.line.quantity}, "
+                  f"Quantité déjà reçue: {total_received - self.received_quantity}, "
+                  f"Cette livraison: {self.received_quantity}")
+            )
+    
+    def save(self, *args, **kwargs):
+        """Update line's received_quantity when saving delivery confirmation"""
+        self.full_clean()
+        
+        # Store the old received_quantity if updating
+        old_received_quantity = None
+        if self.id:
+            try:
+                old_confirmation = DeliveryConfirmation.objects.get(id=self.id)
+                old_received_quantity = old_confirmation.received_quantity
+            except DeliveryConfirmation.DoesNotExist:
+                pass
+        
+        # Save the confirmation first
+        super().save(*args, **kwargs)
+        
+        # Recalculate total received quantity for this line from scratch
+        total_received = DeliveryConfirmation.objects.filter(
+            line=self.line
+        ).aggregate(
+            total=models.Sum('received_quantity')
+        )['total'] or Decimal('0')
+        
+        # Update the line's received_quantity
+        self.line.received_quantity = total_received
+        self.line.save(update_fields=['received_quantity'])
+    
+    def delete(self, *args, **kwargs):
+        """Update line's received_quantity when deleting delivery confirmation"""
+        line = self.line
+        
+        super().delete(*args, **kwargs)
+        
+        # Recalculate total received quantity for this line
+        total_received = DeliveryConfirmation.objects.filter(
+            line=line
+        ).aggregate(
+            total=models.Sum('received_quantity')
+        )['total'] or Decimal('0')
+        
+        line.received_quantity = total_received
+        line.save(update_fields=['received_quantity'])
+
+
+class DeliveryNote(models.Model):
+    """Delivery Note - tracks delivery notes for purchase orders"""
+    order = models.ForeignKey(
+        PurchaseOrder,
+        on_delete=models.CASCADE,
+        related_name='delivery_notes',
+        verbose_name=_("Bon de commande")
+    )
+    note_number = models.CharField(
+        max_length=100,
+        blank=True,
+        null=True,
+        verbose_name=_("Numéro de bon de livraison"),
+        help_text=_("Numéro du bon de livraison fourni par le fournisseur")
+    )
+    delivery_date = models.DateField(
+        verbose_name=_("Date de livraison"),
+        help_text=_("Date de livraison")
+    )
+    notes = models.TextField(
+        blank=True,
+        null=True,
+        verbose_name=_("Notes"),
+        help_text=_("Notes sur cette livraison")
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='created_delivery_notes',
+        verbose_name=_("Créé par")
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Bon de livraison")
+        verbose_name_plural = _("Bons de livraison")
+        ordering = ['-delivery_date', '-created_at']
+
+    def __str__(self):
+        return f"{self.order.order_number or 'DRAFT'} - {self.note_number or 'N/A'} - {self.delivery_date}"

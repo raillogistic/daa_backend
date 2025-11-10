@@ -8,6 +8,18 @@
         @page {
             size: A4;
             margin: 1.5cm;
+            border: 3px solid #FF8C00;
+            
+            @top-center {
+                content: element(header);
+            }
+            
+            @bottom-center {
+                content: "Page " counter(page) " / " counter(pages);
+                font-size: 9pt;
+                color: #666;
+                padding-top: 5px;
+            }
         }
         
         body {
@@ -19,12 +31,18 @@
             padding: 0;
         }
         
+        #header {
+            position: running(header);
+            width: 100%;
+            border-bottom: 2px solid #000;
+            padding-bottom: 15px;
+            margin-bottom: 20px;
+            background: white;
+        }
+        
         .header {
             display: flex;
             justify-content: space-between;
-            margin-bottom: 30px;
-            border-bottom: 2px solid #000;
-            padding-bottom: 15px;
         }
         
         .company-info {
@@ -52,7 +70,7 @@
             text-align: center;
             font-size: 18pt;
             font-weight: bold;
-            margin: 30px 0;
+            margin: 20px 0;
             text-transform: uppercase;
         }
         
@@ -195,162 +213,167 @@
     </style>
 </head>
 <body>
-    <div class="header">
-        <div class="company-info">
-            {% if company.logo %}
-            <img src="{{ logo_data_uri }}" alt="Logo" class="logo">
-            {% endif %}
-            <div class="company-name">{{ company.company_name|default:"Entreprise" }}</div>
-            {% if company.secondary_name %}
-            <div class="company-details">{{ company.secondary_name }}</div>
-            {% endif %}
-            {% if company.address %}
-            <div class="company-details">{{ company.address|linebreaks }}</div>
-            {% endif %}
-            {% if company.phone %}
-            <div class="company-details">Tél: {{ company.phone }}</div>
-            {% endif %}
-            {% if company.email %}
-            <div class="company-details">Email: {{ company.email }}</div>
-            {% endif %}
-            {% if company.nif %}
-            <div class="company-details">NIF: {{ company.nif }}</div>
-            {% endif %}
-            {% if company.rc %}
-            <div class="company-details">RC: {{ company.rc }}</div>
-            {% endif %}
+    <!-- Header that repeats on every page inside the orange frame -->
+    <div id="header">
+        <div class="header">
+            <div class="company-info">
+                {% if company.logo %}
+                <img src="{{ logo_data_uri }}" alt="Logo" class="logo">
+                {% endif %}
+                <div class="company-name">{{ company.company_name|default:"Entreprise" }}</div>
+                {% if company.secondary_name %}
+                <div class="company-details">{{ company.secondary_name }}</div>
+                {% endif %}
+                {% if company.address %}
+                <div class="company-details">{{ company.address|linebreaks }}</div>
+                {% endif %}
+                {% if company.phone %}
+                <div class="company-details">Tél: {{ company.phone }}</div>
+                {% endif %}
+                {% if company.email %}
+                <div class="company-details">Email: {{ company.email }}</div>
+                {% endif %}
+                {% if company.nif %}
+                <div class="company-details">NIF: {{ company.nif }}</div>
+                {% endif %}
+                {% if company.rc %}
+                <div class="company-details">RC: {{ company.rc }}</div>
+                {% endif %}
+            </div>
         </div>
     </div>
     
-    <div class="document-title">Bon de Commande</div>
-    
-    <div class="order-info">
-        <div class="info-block">
-            <h3>Informations de la commande</h3>
-            <p><strong>N° de commande:</strong> {{ order.order_number|default:order.reference|default:"DRAFT" }}</p>
-            <p><strong>Date:</strong> {{ order.created_at|date:"d/m/Y" }}</p>
-            <p><strong>Référence:</strong> {{ order.reference|default:"-" }}</p>
-            {% if order.title %}
-            <p><strong>Titre:</strong> {{ order.title }}</p>
-            {% endif %}
+    <!-- Main content area -->
+    <div>
+        <div class="document-title">Bon de Commande</div>
+        
+        <div class="order-info">
+            <div class="info-block">
+                <h3>Informations de la commande</h3>
+                <p><strong>N° de commande:</strong> {{ order.order_number|default:order.reference|default:"DRAFT" }}</p>
+                <p><strong>Date:</strong> {{ order.created_at|date:"d/m/Y" }}</p>
+                <p><strong>Référence:</strong> {{ order.reference|default:"-" }}</p>
+                {% if order.title %}
+                <p><strong>Titre:</strong> {{ order.title }}</p>
+                {% endif %}
+            </div>
+            
+            <div class="info-block">
+                <h3>Fournisseur</h3>
+                <p><strong>Nom:</strong> {{ supplier.name|default:"-" }}</p>
+                {% if supplier.address %}
+                <p><strong>Adresse:</strong> {{ supplier.address|linebreaks }}</p>
+                {% endif %}
+                {% if supplier.phone %}
+                <p><strong>Tél:</strong> {{ supplier.phone }}</p>
+                {% endif %}
+                {% if supplier.email %}
+                <p><strong>Email:</strong> {{ supplier.email }}</p>
+                {% endif %}
+                {% if supplier.nif %}
+                <p><strong>NIF:</strong> {{ supplier.nif }}</p>
+                {% endif %}
+            </div>
+            
+            <div class="info-block">
+                <h3>Département</h3>
+                <p><strong>Nom:</strong> {{ department.name|default:"-" }}</p>
+                {% if creator %}
+                <p><strong>Créateur:</strong> {{ creator.get_full_name|default:creator.username }}</p>
+                {% endif %}
+            </div>
         </div>
         
-        <div class="info-block">
-            <h3>Fournisseur</h3>
-            <p><strong>Nom:</strong> {{ supplier.name|default:"-" }}</p>
-            {% if supplier.address %}
-            <p><strong>Adresse:</strong> {{ supplier.address|linebreaks }}</p>
-            {% endif %}
-            {% if supplier.phone %}
-            <p><strong>Tél:</strong> {{ supplier.phone }}</p>
-            {% endif %}
-            {% if supplier.email %}
-            <p><strong>Email:</strong> {{ supplier.email }}</p>
-            {% endif %}
-            {% if supplier.nif %}
-            <p><strong>NIF:</strong> {{ supplier.nif }}</p>
-            {% endif %}
-        </div>
-        
-        <div class="info-block">
-            <h3>Département</h3>
-            <p><strong>Nom:</strong> {{ department.name|default:"-" }}</p>
-            {% if creator %}
-            <p><strong>Créateur:</strong> {{ creator.get_full_name|default:creator.username }}</p>
-            {% endif %}
-        </div>
-    </div>
-    
-    <table class="lines-table">
-        <thead>
-            <tr>
-                <th style="width: 5%;">N°</th>
-                <th style="width: 40%;">Description</th>
-                <th style="width: 10%;" class="text-center">Qté</th>
-                <th style="width: 10%;" class="text-right">P.U. HT</th>
-                <th style="width: 10%;" class="text-right">Remise</th>
-                <th style="width: 10%;" class="text-right">TVA</th>
-                <th style="width: 15%;" class="text-right">Total HT</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for line in lines %}
-            <tr>
-                <td class="text-center">{{ line.sequence|default:forloop.counter }}</td>
-                <td>
-                    {{ line.product_description|default:"-" }}
-                    {% if line.notes %}
-                    <br><small style="font-size: 9pt; color: #666;">{{ line.notes }}</small>
-                    {% endif %}
-                </td>
-                <td class="text-center">{{ line.quantity|floatformat:2 }}</td>
-                <td class="text-right">{{ line.unit_price|floatformat:2 }} DA</td>
-                <td class="text-right">
-                    {% if line.remise %}
-                        {% if line.remise < 100 %}
-                            {{ line.remise|floatformat:2 }}%
-                        {% else %}
-                            {{ line.remise|floatformat:2 }} DA
+        <table class="lines-table">
+            <thead>
+                <tr>
+                    <th style="width: 5%;">N°</th>
+                    <th style="width: 40%;">Description</th>
+                    <th style="width: 10%;" class="text-center">Qté</th>
+                    <th style="width: 10%;" class="text-right">P.U. HT</th>
+                    <th style="width: 10%;" class="text-right">Remise</th>
+                    <th style="width: 10%;" class="text-right">TVA</th>
+                    <th style="width: 15%;" class="text-right">Total HT</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for line in lines %}
+                <tr>
+                    <td class="text-center">{{ line.sequence|default:forloop.counter }}</td>
+                    <td>
+                        {{ line.product_description|default:"-" }}
+                        {% if line.notes %}
+                        <br><small style="font-size: 9pt; color: #666;">{{ line.notes }}</small>
                         {% endif %}
-                    {% else %}
-                        -
-                    {% endif %}
-                </td>
-                <td class="text-right">
-                    {% if line.tva_enabled and order.tva_enabled %}
-                        19%
-                    {% else %}
-                        -
-                    {% endif %}
-                </td>
-                <td class="text-right">{{ line.get_line_total_before_tva|floatformat:2 }} DA</td>
-            </tr>
-            {% empty %}
-            <tr>
-                <td colspan="7" class="text-center">Aucune ligne</td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-    
-    <div class="totals">
-        <table>
-            <tr>
-                <td>Total HT:</td>
-                <td>{{ total_before_tva|floatformat:2 }} DA</td>
-            </tr>
-            {% if order.tva_enabled and total_tva > 0 %}
-            <tr>
-                <td>TVA (19%):</td>
-                <td>{{ total_tva|floatformat:2 }} DA</td>
-            </tr>
-            {% endif %}
-            <tr class="total-row">
-                <td>Total TTC:</td>
-                <td>{{ total_amount|floatformat:2 }} DA</td>
-            </tr>
+                    </td>
+                    <td class="text-center">{{ line.quantity|floatformat:2 }}</td>
+                    <td class="text-right">{{ line.unit_price|floatformat:2 }} DA</td>
+                    <td class="text-right">
+                        {% if line.remise %}
+                            {% if line.remise < 100 %}
+                                {{ line.remise|floatformat:2 }}%
+                            {% else %}
+                                {{ line.remise|floatformat:2 }} DA
+                            {% endif %}
+                        {% else %}
+                            -
+                        {% endif %}
+                    </td>
+                    <td class="text-right">
+                        {% if line.tva_enabled and order.tva_enabled %}
+                            19%
+                        {% else %}
+                            -
+                        {% endif %}
+                    </td>
+                    <td class="text-right">{{ line.get_line_total_before_tva|floatformat:2 }} DA</td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="7" class="text-center">Aucune ligne</td>
+                </tr>
+                {% endfor %}
+            </tbody>
         </table>
-    </div>
-    
-    <div class="amount-in-words">
-        <strong>Arrêté le présent bon de commande à la somme de:</strong> {{ amount_in_words }}
-    </div>
-    
-    {% if order.notes %}
-    <div class="notes">
-        <h3>Notes:</h3>
-        <p>{{ order.notes|linebreaks }}</p>
-    </div>
-    {% endif %}
-    
-    <div class="signatures">
-        <div class="signature-block">
-            <div class="signature-line">Fournisseur</div>
+        
+        <div class="totals">
+            <table>
+                <tr>
+                    <td>Total HT:</td>
+                    <td>{{ total_before_tva|floatformat:2 }} DA</td>
+                </tr>
+                {% if order.tva_enabled and total_tva > 0 %}
+                <tr>
+                    <td>TVA (19%):</td>
+                    <td>{{ total_tva|floatformat:2 }} DA</td>
+                </tr>
+                {% endif %}
+                <tr class="total-row">
+                    <td>Total TTC:</td>
+                    <td>{{ total_amount|floatformat:2 }} DA</td>
+                </tr>
+            </table>
         </div>
-        <div class="signature-block">
-            <div class="signature-line">Service des Achats</div>
+        
+        <div class="amount-in-words">
+            <strong>Arrêté le présent bon de commande à la somme de:</strong> {{ amount_in_words }}
+        </div>
+        
+        {% if order.notes %}
+        <div class="notes">
+            <h3>Notes:</h3>
+            <p>{{ order.notes|linebreaks }}</p>
+        </div>
+        {% endif %}
+        
+        <div class="signatures">
+            <div class="signature-block">
+                <div class="signature-line">Fournisseur</div>
+            </div>
+            <div class="signature-block">
+                <div class="signature-line">Service des Achats</div>
+            </div>
         </div>
     </div>
 </body>
 </html>
-

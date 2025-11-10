@@ -21,7 +21,12 @@ from django.http import HttpResponse
 from io import BytesIO
 from apps.core.models import CompanySettings
 from src.utils import decimalToText, getCompanyLogoUrl
-from xhtml2pdf import pisa
+try:
+    from weasyprint import HTML
+    WEASYPRINT_AVAILABLE = True
+except ImportError:
+    WEASYPRINT_AVAILABLE = False
+    HTML = None
 
 
 
@@ -244,22 +249,31 @@ class PurchaseRequestViewSet(viewsets.ModelViewSet):
         # Render HTML template
         html_string = render_to_string('purchase/purchase_request_pdf.html', context)
         
-        # Generate PDF using xhtml2pdf
-        result = BytesIO()
-        html_bytes = html_string.encode("UTF-8")
-        pdf = pisa.pisaDocument(BytesIO(html_bytes), result, encoding='UTF-8')
-        
-        if pdf.err:
+        # Check if WeasyPrint is available
+        if not WEASYPRINT_AVAILABLE:
             return Response({
-                'error': 'Error generating PDF',
+                'error': 'WeasyPrint is not installed. Please install it with: pip install weasyprint',
                 'status': 'error'
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
-        # Create response
-        response = HttpResponse(result.getvalue(), content_type='application/pdf')
-        filename = f'Demande_d_Achat_{purchase_request.request_number or purchase_request.reference or "DRAFT"}.pdf'
-        response['Content-Disposition'] = f'inline; filename="{filename}"'
-        return response
+        # Generate PDF using weasyprint
+        try:
+            from django.conf import settings
+            pdf_file = BytesIO()
+            base_url = getattr(settings, 'BASE_DIR', None)
+            HTML(string=html_string, base_url=base_url).write_pdf(pdf_file)
+            pdf_file.seek(0)
+            
+            # Create response
+            response = HttpResponse(pdf_file.getvalue(), content_type='application/pdf')
+            filename = f'Demande_d_Achat_{purchase_request.request_number or purchase_request.reference or "DRAFT"}.pdf'
+            response['Content-Disposition'] = f'inline; filename="{filename}"'
+            return response
+        except Exception as e:
+            return Response({
+                'error': f'Error generating PDF: {str(e)}',
+                'status': 'error'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 
@@ -442,8 +456,9 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
                 'current_amount': float(violation['current_amount']),
                 'historical_amount': float(violation['historical_amount']),
                 'total_amount': float(violation['total_amount']),
-                'limit': float(violation['limit']),
+                'limit': float(violation['limit']) if violation['limit'] else None,
                 'warning_message': violation['warning_message'],
+                'exceeded_limits': violation.get('exceeded_limits', []),  # New multi-level limits info
                 'required_documents': [
                     {
                         'id': cat_doc.document_type.id,
@@ -694,22 +709,31 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
         # Render HTML template
         html_string = render_to_string('purchase/purchase_order_pdf.html', context)
         
-        # Generate PDF using xhtml2pdf
-        result = BytesIO()
-        html_bytes = html_string.encode("UTF-8")
-        pdf = pisa.pisaDocument(BytesIO(html_bytes), result, encoding='UTF-8')
-        
-        if pdf.err:
+        # Check if WeasyPrint is available
+        if not WEASYPRINT_AVAILABLE:
             return Response({
-                'error': 'Error generating PDF',
+                'error': 'WeasyPrint is not installed. Please install it with: pip install weasyprint',
                 'status': 'error'
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
-        # Create response
-        response = HttpResponse(result.getvalue(), content_type='application/pdf')
-        filename = f'Bon_de_Commande_{order.order_number or order.reference or "DRAFT"}.pdf'
-        response['Content-Disposition'] = f'inline; filename="{filename}"'
-        return response
+        # Generate PDF using weasyprint
+        try:
+            from django.conf import settings
+            pdf_file = BytesIO()
+            base_url = getattr(settings, 'BASE_DIR', None)
+            HTML(string=html_string, base_url=base_url).write_pdf(pdf_file)
+            pdf_file.seek(0)
+            
+            # Create response
+            response = HttpResponse(pdf_file.getvalue(), content_type='application/pdf')
+            filename = f'Bon_de_Commande_{order.order_number or order.reference or "DRAFT"}.pdf'
+            response['Content-Disposition'] = f'inline; filename="{filename}"'
+            return response
+        except Exception as e:
+            return Response({
+                'error': f'Error generating PDF: {str(e)}',
+                'status': 'error'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 

@@ -52,8 +52,48 @@ class ProductCategory(models.Model):
     def __str__(self):
         return self.name
 
-    def get_required_documents(self):
-        """Get list of required documents for this category"""
+    def get_required_documents(self, total_amount=None):
+        """
+        Get list of required documents for this category.
+        If total_amount is provided and spending_limits exist, returns documents based on spending limit thresholds.
+        Otherwise, returns all required documents from CategoryDocument (backward compatibility).
+        
+        Returns CategoryDocument queryset for backward compatibility with existing code.
+        """
+        # If using new spending limit system, check thresholds
+        if total_amount is not None and self.spending_limits.exists():
+            # Get all spending limits that are exceeded, ordered by threshold (ascending)
+            exceeded_limits = self.spending_limits.filter(
+                amount_threshold__lte=total_amount,
+                active=True
+            ).order_by('amount_threshold')
+            
+            # Collect all required document types from all exceeded limits
+            required_doc_ids = set()
+            for limit in exceeded_limits:
+                # Get document types through the through model
+                doc_ids = limit.limit_documents.values_list('document_type_id', flat=True)
+                required_doc_ids.update(doc_ids)
+            
+            # Return CategoryDocument objects for the required document types
+            # Create CategoryDocument entries if they don't exist (for compatibility)
+            if required_doc_ids:
+                # Get or create CategoryDocument entries for these document types
+                for doc_id in required_doc_ids:
+                    CategoryDocument.objects.get_or_create(
+                        category=self,
+                        document_type_id=doc_id,
+                        defaults={'required': True, 'order': 0}
+                    )
+                
+                return CategoryDocument.objects.filter(
+                    category=self,
+                    document_type_id__in=required_doc_ids,
+                    required=True
+                )
+            return CategoryDocument.objects.none()
+        
+        # Fallback to old system (CategoryDocument)
         return self.categorydocument_set.filter(required=True)
 
     def calculate_spending_with_supplier(self, supplier, exclude_request=None, exclude_order=None):
@@ -87,7 +127,12 @@ class ProductCategory(models.Model):
         return po_total
 
     def check_limit_exceeded(self, supplier, current_amount, exclude_request=None, exclude_order=None):
-        """Check if spending limit is exceeded"""
+        """
+        Check if spending limit is exceeded and documents are required.
+        Uses new CategorySpendingLimit system if available, otherwise falls back to old spending_limit field.
+        
+        In the new system, 'exceeded' means that documents are required (not that the order is blocked).
+        """
         historical = self.calculate_spending_with_supplier(
             supplier, 
             exclude_request=exclude_request,
@@ -95,14 +140,50 @@ class ProductCategory(models.Model):
         )
         total = historical + current_amount
         
-        return {
-            'exceeded': total > self.spending_limit,
-            'current_amount': current_amount,
-            'historical_amount': historical,
-            'total_amount': total,
-            'limit': self.spending_limit,
-            'warning_message': self.warning_message,
-        }
+        # Check if using new multi-level spending limit system
+        if self.spending_limits.exists():
+            # Get all active spending limits that are applicable (threshold <= total)
+            applicable_limits = self.spending_limits.filter(
+                amount_threshold__lte=total,
+                active=True
+            ).order_by('amount_threshold')
+            
+            # If any limits are applicable, documents are required
+            if applicable_limits.exists():
+                # Get the highest threshold that was exceeded
+                highest_limit = applicable_limits.last()
+                return {
+                    'exceeded': True,  # Documents are required
+                    'current_amount': current_amount,
+                    'historical_amount': historical,
+                    'total_amount': total,
+                    'limit': highest_limit.amount_threshold,  # Highest threshold exceeded
+                    'warning_message': self.warning_message or highest_limit.description,
+                    'exceeded_limits': list(applicable_limits.values('id', 'amount_threshold', 'description')),
+                }
+            else:
+                # No limits applicable, no documents required
+                return {
+                    'exceeded': False,
+                    'current_amount': current_amount,
+                    'historical_amount': historical,
+                    'total_amount': total,
+                    'limit': None,
+                    'warning_message': None,
+                    'exceeded_limits': [],
+                }
+        else:
+            # Fallback to old system (single spending_limit field)
+            # In old system, exceeded means limit is exceeded (may block order)
+            return {
+                'exceeded': total > self.spending_limit,
+                'current_amount': current_amount,
+                'historical_amount': historical,
+                'total_amount': total,
+                'limit': self.spending_limit,
+                'warning_message': self.warning_message,
+                'exceeded_limits': [],
+            }
 
 class CategoryDocument(models.Model):
     """Link between categories and required documents"""
@@ -120,3 +201,80 @@ class CategoryDocument(models.Model):
 
     def __str__(self):
         return f"{self.category.name} - {self.document_type.name}"
+
+
+class CategorySpendingLimit(models.Model):
+    """Multiple spending limit thresholds for a category, each with specific required documents"""
+    category = models.ForeignKey(
+        ProductCategory,
+        on_delete=models.CASCADE,
+        related_name='spending_limits',
+        verbose_name=_("Catégorie")
+    )
+    amount_threshold = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        verbose_name=_("Seuil de montant"),
+        help_text=_("Montant minimum pour que ce seuil s'applique")
+    )
+    required_documents = models.ManyToManyField(
+        DocumentType,
+        through='CategorySpendingLimitDocument',
+        related_name='spending_limits',
+        verbose_name=_("Documents requis")
+    )
+    description = models.TextField(
+        blank=True,
+        null=True,
+        verbose_name=_("Description"),
+        help_text=_("Description de ce seuil de dépense")
+    )
+    order = models.IntegerField(
+        default=0,
+        verbose_name=_("Ordre"),
+        help_text=_("Ordre d'affichage (les seuils sont vérifiés dans cet ordre)")
+    )
+    active = models.BooleanField(
+        default=True,
+        verbose_name=_("Actif")
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        app_label = 'products'
+        verbose_name = _("Seuil de dépense de catégorie")
+        verbose_name_plural = _("Seuils de dépense de catégorie")
+        ordering = ['category', 'amount_threshold']
+        unique_together = ['category', 'amount_threshold']
+
+    def __str__(self):
+        return f"{self.category.name} - {self.amount_threshold:,.2f} DA"
+
+
+class CategorySpendingLimitDocument(models.Model):
+    """Link between spending limit thresholds and required documents"""
+    spending_limit = models.ForeignKey(
+        CategorySpendingLimit,
+        on_delete=models.CASCADE,
+        related_name='limit_documents'
+    )
+    document_type = models.ForeignKey(
+        DocumentType,
+        on_delete=models.CASCADE,
+        related_name='spending_limit_documents'
+    )
+    order = models.IntegerField(
+        default=0,
+        verbose_name=_("Ordre")
+    )
+
+    class Meta:
+        app_label = 'products'
+        verbose_name = _("Document requis pour seuil")
+        verbose_name_plural = _("Documents requis pour seuils")
+        ordering = ['spending_limit', 'order', 'document_type__name']
+        unique_together = ['spending_limit', 'document_type']
+
+    def __str__(self):
+        return f"{self.spending_limit} - {self.document_type.name}"

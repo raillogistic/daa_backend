@@ -635,10 +635,12 @@ class PurchaseOrder(ConcurrentTransitionMixin, models.Model):
             )
             
             if limit_check['exceeded']:
+                # Get required documents based on total amount (for multi-level limits)
+                required_docs = category.get_required_documents(total_amount=limit_check['total_amount'])
                 violations[category.id] = {
                     'category': category,
                     **limit_check,
-                    'required_documents': list(category.get_required_documents()),
+                    'required_documents': list(required_docs),
                 }
         
         return violations

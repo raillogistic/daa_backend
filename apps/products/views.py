@@ -73,3 +73,46 @@ class CategoryDocumentViewSet(viewsets.ModelViewSet):
 
         return queryset
 
+
+class CategorySpendingLimitViewSet(viewsets.ModelViewSet):
+    """
+    API endpoint for CategorySpendingLimit model
+    """
+    queryset = CategorySpendingLimit.objects.all()
+    serializer_class = CategorySpendingLimitSerializer
+    permission_classes = [IsAuthenticated]
+    filterset_class = None  # Will be auto-generated if needed
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    search_fields = []
+    ordering_fields = ['id', 'amount_threshold', 'order']
+    ordering = ['category', 'amount_threshold']
+
+    def get_queryset(self):
+        queryset = CategorySpendingLimit.objects.all()
+        if is_expanded(self.request, 'category'):
+            queryset = queryset.select_related('category')
+        if is_expanded(self.request, 'required_documents'):
+            queryset = queryset.prefetch_related('required_documents')
+        return queryset
+
+
+class CategorySpendingLimitDocumentViewSet(viewsets.ModelViewSet):
+    """
+    API endpoint for CategorySpendingLimitDocument model
+    """
+    queryset = CategorySpendingLimitDocument.objects.all()
+    serializer_class = CategorySpendingLimitDocumentSerializer
+    permission_classes = [IsAuthenticated]
+    filterset_class = None  # Will be auto-generated if needed
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    search_fields = []
+    ordering_fields = ['id', 'order']
+    ordering = ['spending_limit', 'order']
+
+    def get_queryset(self):
+        queryset = CategorySpendingLimitDocument.objects.all()
+        if is_expanded(self.request, 'spending_limit'):
+            queryset = queryset.select_related('spending_limit')
+        if is_expanded(self.request, 'document_type'):
+            queryset = queryset.select_related('document_type')
+        return queryset

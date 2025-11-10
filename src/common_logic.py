@@ -2,31 +2,40 @@
 import os
 import base64
 import io
-from xhtml2pdf import pisa
+try:
+    from weasyprint import HTML
+    WEASYPRINT_AVAILABLE = True
+except ImportError:
+    WEASYPRINT_AVAILABLE = False
+    HTML = None
 from django.template.loader import get_template
 from django.conf import settings
 
 
+# Note: WeasyPrint handles file paths automatically, so link_callback is not needed
+# However, we keep this function for backward compatibility in case templates reference it
 def link_callback(uri, rel):
     """
-    Convert HTML links to absolute paths for xhtml2pdf
+    Convert HTML links to absolute paths for weasyprint
     
     Args:
         uri (str): URI to convert
         rel (str): Relative path
         
     Returns:
-        tuple: (path to file, boolean indicating if file exists)
+        str: Absolute path to file
     """
     # Handle absolute paths
     if uri.startswith('/'):
         path = os.path.join(settings.MEDIA_ROOT, uri.replace('/', '', 1))
-        return path
+        if os.path.exists(path):
+            return path
     
     # Handle relative paths
     if uri.startswith('media/'):
         path = os.path.join(settings.MEDIA_ROOT, uri.replace('media/', '', 1))
-        return path
+        if os.path.exists(path):
+            return path
         
     # Handle file:// paths with both forward and backward slashes
     if uri.startswith('file://') or uri.startswith('file:///'):        
@@ -67,23 +76,24 @@ def generate_pdf_from_template(template_name, context, encoding='utf-8'):
         # Render the template with context
         html_content = template.render(context)
         
-        # Generate PDF using xhtml2pdf
-        pdf_file = io.BytesIO()
-        pdf = pisa.CreatePDF(
-            src=html_content, 
-            dest=pdf_file,
-            encoding=encoding,
-            link_callback=link_callback  # Add link callback for image paths
-        )
+        # Generate PDF using weasyprint
+        if not WEASYPRINT_AVAILABLE:
+            return None, (
+                "WeasyPrint is not installed. Please install it with: "
+                "pip install weasyprint"
+            )
         
-        if pdf.err:
-            return None, f"Error generating PDF: {pdf.err}"
+        try:
+            pdf_file = io.BytesIO()
+            base_url = getattr(settings, 'BASE_DIR', None)
+            HTML(string=html_content, base_url=base_url).write_pdf(pdf_file)
+            pdf_file.seek(0)
             
-        pdf_file.seek(0)
-        
-        # Encode to base64 for response
-        pdf_content = base64.b64encode(pdf_file.read()).decode('utf-8')
-        
-        return pdf_content, None
+            # Encode to base64 for response
+            pdf_content = base64.b64encode(pdf_file.read()).decode('utf-8')
+            
+            return pdf_content, None
+        except Exception as e:
+            return None, f"Error generating PDF: {str(e)}"
     except Exception as e:
         return None, str(e)

@@ -3,9 +3,15 @@ import django_filters
 from django.db import models
 from django.http import HttpResponse
 from django.template.loader import get_template
+from django.conf import settings
 from num2words import num2words
 import math
-from xhtml2pdf import pisa  
+try:
+    from weasyprint import HTML
+    WEASYPRINT_AVAILABLE = True
+except ImportError:
+    WEASYPRINT_AVAILABLE = False
+    HTML = None
 from rest_framework.pagination import PageNumberPagination
 from django.apps import apps 
 import sys 
@@ -105,36 +111,43 @@ class CustomPagination(PageNumberPagination):
 
 
 def render_to_pdf(template_src, context_dict={}):
+    if not WEASYPRINT_AVAILABLE:
+        raise ImportError(
+            "WeasyPrint is not installed. Please install it with: "
+            "pip install weasyprint"
+        )
+    
     template = get_template(template_src)
     html = template.render(context_dict)
-    result = BytesIO()
 
-    # Ensure HTML content is UTF-8 encoded
-    html_bytes = html.encode("UTF-8")
-
-    # Generate PDF using xhtml2pdf
-    pdf = pisa.pisaDocument(BytesIO(html_bytes), result, encoding='UTF-8', pdf_language='ar')
-
-    if not pdf.err:
-        # Return PDF response
-        return HttpResponse(result.getvalue(), content_type='application/pdf')
-    return None
+    # Generate PDF using weasyprint
+    try:
+        pdf_file = BytesIO()
+        HTML(string=html, base_url=settings.BASE_DIR if hasattr(settings, 'BASE_DIR') else None).write_pdf(pdf_file)
+        pdf_file.seek(0)
+        return HttpResponse(pdf_file.getvalue(), content_type='application/pdf')
+    except Exception as e:
+        return None
  
  
 def render_to_pdf_rest(template_src, context_dict={}):
+    if not WEASYPRINT_AVAILABLE:
+        raise ImportError(
+            "WeasyPrint is not installed. Please install it with: "
+            "pip install weasyprint"
+        )
+    
     template = get_template(template_src)
     html = template.render(context_dict)
-    result = BytesIO()
 
-    # Ensure HTML content is UTF-8 encoded
-    html_bytes = html.encode("UTF-8")
-
-    # Generate PDF using xhtml2pdf
-    pdf = pisa.pisaDocument(BytesIO(html_bytes), result, encoding='UTF-8', pdf_language='ar')
-
-    if not pdf.err:
-        return result.getvalue()  # Return PDF content as bytes
-    return None
+    # Generate PDF using weasyprint
+    try:
+        pdf_file = BytesIO()
+        HTML(string=html, base_url=settings.BASE_DIR if hasattr(settings, 'BASE_DIR') else None).write_pdf(pdf_file)
+        pdf_file.seek(0)
+        return pdf_file.getvalue()  # Return PDF content as bytes
+    except Exception as e:
+        return None
 
 from io import BytesIO
 from django.template.loader import get_template
@@ -761,20 +774,23 @@ from django.http import HttpResponse
 from django.template.loader import render_to_string
 
 def render_to_pdf(template_src, context_dict={}):
+    if not WEASYPRINT_AVAILABLE:
+        raise ImportError(
+            "WeasyPrint is not installed. Please install it with: "
+            "pip install weasyprint"
+        )
+    
     template = get_template(template_src)
     html = template.render(context_dict)
-    result = BytesIO()
 
-    # Ensure HTML content is UTF-8 encoded
-    html_bytes = html.encode("UTF-8")
-
-    # Generate PDF using xhtml2pdf
-    pdf = pisa.pisaDocument(BytesIO(html_bytes), result, encoding='UTF-8', pdf_language='ar')
-
-    if not pdf.err:
-        # Return PDF response
-        return HttpResponse(result.getvalue(), content_type='application/pdf')
-    return None
+    # Generate PDF using weasyprint
+    try:
+        pdf_file = BytesIO()
+        HTML(string=html, base_url=settings.BASE_DIR if hasattr(settings, 'BASE_DIR') else None).write_pdf(pdf_file)
+        pdf_file.seek(0)
+        return HttpResponse(pdf_file.getvalue(), content_type='application/pdf')
+    except Exception as e:
+        return None
 
 from django.templatetags.static import static
 

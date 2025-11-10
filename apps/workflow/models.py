@@ -82,6 +82,11 @@ class WorkflowTemplate(models.Model):
 
 class WorkflowStep(models.Model):
     """Individual workflow step configuration"""
+    APPROVER_TYPE_CHOICES = [
+        ('fixed', _('Utilisateur fixe')),
+        ('department_manager', _('Manager du département du créateur')),
+    ]
+    
     workflow = models.ForeignKey(
         WorkflowTemplate, 
         on_delete=models.CASCADE, 
@@ -93,7 +98,16 @@ class WorkflowStep(models.Model):
         settings.AUTH_USER_MODEL, 
         on_delete=models.PROTECT,
         related_name='workflow_steps',
-        verbose_name=_("Approbateur")
+        verbose_name=_("Approbateur"),
+        null=True,
+        blank=True,
+        help_text=_("Utilisateur fixe (requis si approver_type est 'fixed')")
+    )
+    approver_type = models.CharField(
+        max_length=50,
+        choices=APPROVER_TYPE_CHOICES,
+        default='fixed',
+        verbose_name=_("Type d'approbateur")
     )
     required = models.BooleanField(default=True, verbose_name=_("Obligatoire"))
     send_email = models.BooleanField(default=True, verbose_name=_("Envoyer email"))
@@ -104,6 +118,41 @@ class WorkflowStep(models.Model):
     active = models.BooleanField(default=True, verbose_name=_("Actif"))
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    
+    def get_approver_for_document(self, document):
+        """
+        Get the actual approver for a document based on approver_type.
+        For 'fixed' type, returns the fixed approver.
+        For 'department_manager' type, returns the manager of the document creator's department.
+        """
+        if self.approver_type == 'fixed':
+            return self.approver
+        elif self.approver_type == 'department_manager':
+            # Get the creator's department manager
+            creator = getattr(document, 'creator', None)
+            if not creator:
+                return None
+            
+            department = getattr(creator, 'department', None)
+            if not department:
+                return None
+            
+            return getattr(department, 'manager', None)
+        return None
+    
+    def clean(self):
+        """Validate that approver is set when approver_type is 'fixed'"""
+        from django.core.exceptions import ValidationError
+        
+        if self.approver_type == 'fixed' and not self.approver:
+            raise ValidationError({
+                'approver': _("L'approbateur est requis lorsque le type est 'Utilisateur fixe'")
+            })
+    
+    def save(self, *args, **kwargs):
+        """Override save to run validation"""
+        self.full_clean()
+        super().save(*args, **kwargs)
 
     class Meta:
         verbose_name = _("Étape de workflow")
@@ -182,7 +231,12 @@ class ApprovalInstance(models.Model):
     def get_pending_approver(self):
         """Get current pending approver"""
         current_step = self.get_current_step()
-        return current_step.approver if current_step else None
+        if not current_step:
+            return None
+        
+        # Get approver based on approver_type
+        document = self.content_object
+        return current_step.get_approver_for_document(document) if document else current_step.approver
 
     @transaction.atomic
     def advance_to_next_step(self):
@@ -205,10 +259,20 @@ class ApprovalInstance(models.Model):
             self._approve_document()
             return None
         
+        # Get the actual approver based on approver_type
+        document = self.content_object
+        actual_approver = next_step.get_approver_for_document(document) if document else next_step.approver
+        
+        if not actual_approver:
+            raise ValidationError(
+                _("Impossible de déterminer l'approbateur pour cette étape. "
+                  "Vérifiez que l'approbateur est défini ou que le créateur a un département avec un manager.")
+            )
+        
         ApprovalHistory.objects.create(
             approval_instance=self,
             step=next_step,
-            approver=next_step.approver,
+            approver=actual_approver,
             action='pending',
         )
         
@@ -220,7 +284,7 @@ class ApprovalInstance(models.Model):
             sender=self.__class__,
             instance=self,
             step=next_step,
-            approver=next_step.approver
+            approver=actual_approver
         )
         
         return next_step
@@ -233,7 +297,11 @@ class ApprovalInstance(models.Model):
         if not current_step:
             raise ValidationError(_("Aucune étape en cours"))
         
-        if current_step.approver != approver:
+        # Get the actual approver for this step
+        document = self.content_object
+        actual_approver = current_step.get_approver_for_document(document) if document else current_step.approver
+        
+        if actual_approver != approver:
             raise ValidationError(_("Vous n'êtes pas l'approbateur de cette étape"))
         
         history = ApprovalHistory.objects.filter(
@@ -249,6 +317,14 @@ class ApprovalInstance(models.Model):
             history.notes = notes
             history.save()
         
+        # Generate request_number for purchase requests after first approval
+        if document and hasattr(document, 'request_number'):
+            # Check if this is the first approval (sequence 1) and request_number is not set
+            if current_step.sequence == 1 and not document.request_number:
+                if hasattr(document, '_generate_request_number'):
+                    document.request_number = document._generate_request_number()
+                    document.save(update_fields=['request_number'])
+        
         self.advance_to_next_step()
 
         
@@ -260,7 +336,11 @@ class ApprovalInstance(models.Model):
         if not current_step:
             raise ValidationError(_("Aucune étape en cours"))
         
-        if current_step.approver != approver:
+        # Get the actual approver for this step
+        document = self.content_object
+        actual_approver = current_step.get_approver_for_document(document) if document else current_step.approver
+        
+        if actual_approver != approver:
             raise ValidationError(_("Vous n'êtes pas l'approbateur de cette étape"))
         
         history = ApprovalHistory.objects.filter(

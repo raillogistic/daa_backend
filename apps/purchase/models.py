@@ -294,10 +294,7 @@ class PurchaseRequest(ConcurrentTransitionMixin, models.Model):
                     _("Aucun workflow actif trouvé pour les demandes d'achat")
                 )
         
-        # Generate request number when submitted for approval
-        if not self.request_number:
-            self.request_number = self._generate_request_number()
-        
+        # Note: request_number will be generated after the first approval
         self.submitted_at = timezone.now()
         self._create_approval_instance()
 

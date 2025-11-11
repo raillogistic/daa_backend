@@ -611,6 +611,26 @@ class PurchaseOrder(ConcurrentTransitionMixin, models.Model):
         """Calculate final total amount including order-level discount and TVA"""
         return self.get_total_before_tva() + self.get_order_tva_amount()
 
+    @property
+    def delivery_progress(self):
+        """Calculate delivery progress percentage based on received quantities"""
+        lines = self.lines.all()
+        if not lines.exists():
+            return 0
+        
+        total_quantity = Decimal('0')
+        total_received = Decimal('0')
+        
+        for line in lines:
+            total_quantity += line.quantity
+            total_received += line.received_quantity
+        
+        if total_quantity == 0:
+            return 0
+        
+        progress = (total_received / total_quantity) * 100
+        return min(100, float(progress))
+
     def get_category_total(self, category):
         """Get total amount for specific category"""
         return self.lines.filter(category=category).aggregate(
@@ -958,6 +978,17 @@ class PurchaseOrderLine(models.Model):
         return self.get_line_total_before_tva() + self.get_line_tva_amount()
 
     def save(self, *args, **kwargs):
+        # Auto-assign sequence if not set (only for new records)
+        if not self.pk and self.sequence == 0 and self.order_id:
+            from django.db.models import Max
+            # Get the max sequence for this order
+            max_sequence = PurchaseOrderLine.objects.filter(
+                order_id=self.order_id
+            ).aggregate(
+                max_seq=Max('sequence')
+            )['max_seq'] or 0
+            self.sequence = max_sequence + 1
+        
         # Calculate base subtotal (before discount and TVA)
         self.subtotal = self.quantity * self.unit_price
         super().save(*args, **kwargs)

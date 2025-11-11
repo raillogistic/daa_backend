@@ -24,6 +24,7 @@ CORS_ALLOW_CREDENTIALS = True
 
 CSRF_TRUSTED_ORIGINS = [
     'http://localhost:5173',
+    'http://localhost:5174',
     'http://localhost:4173',
     'http://localhost:8080'
     'http://localhost:8888'
@@ -31,6 +32,7 @@ CSRF_TRUSTED_ORIGINS = [
 
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173", 
+    "http://localhost:5174", 
     "http://localhost:4173",
     "http://localhost:8080"
     "http://localhost:8888"
@@ -214,7 +216,9 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # CORS settings
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",  # Vite frontend development server
+    "http://localhost:5175",  # Vite frontend development server
     "http://127.0.0.1:5173",  # Alternative for localhost
+    "http://127.0.0.1:5175",  # Alternative for localhost
     "http://198.168.1.4",
     "http://41.111.138.26",
 ]
@@ -242,6 +246,7 @@ CORS_ALLOW_HEADERS = [
 
 # CSRF settings
 CSRF_TRUSTED_ORIGINS = [
+    "http://localhost:5175",
     "http://localhost:5173",
     "http://127.0.0.1:5173",
     "http://198.168.1.4",

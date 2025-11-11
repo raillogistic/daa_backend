@@ -84,7 +84,7 @@ class CategorySpendingLimitViewSet(viewsets.ModelViewSet):
     filterset_class = None  # Will be auto-generated if needed
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
     search_fields = []
-    ordering_fields = ['id', 'amount_threshold', 'order']
+    ordering_fields = ['id', 'amount_threshold']
     ordering = ['category', 'amount_threshold']
 
     def get_queryset(self):

@@ -7,7 +7,6 @@ class DocumentType(models.Model):
     name = models.CharField(max_length=200, verbose_name=_("Type de document"))
     code = models.CharField(max_length=50, unique=True,null=True, blank=True)
     description = models.TextField(blank=True, null=True)
-    active = models.BooleanField(default=True, verbose_name=_("Actif"))
 
     class Meta:
         app_label = 'products'
@@ -39,7 +38,6 @@ class ProductCategory(models.Model):
         related_name='categories',
         blank=True
     )
-    active = models.BooleanField(default=True, verbose_name=_("Actif"))
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -64,8 +62,7 @@ class ProductCategory(models.Model):
         if total_amount is not None and self.spending_limits.exists():
             # Get all spending limits that are exceeded, ordered by threshold (ascending)
             exceeded_limits = self.spending_limits.filter(
-                amount_threshold__lte=total_amount,
-                active=True
+                amount_threshold__lte=total_amount
             ).order_by('amount_threshold')
             
             # Collect all required document types from all exceeded limits
@@ -142,10 +139,9 @@ class ProductCategory(models.Model):
         
         # Check if using new multi-level spending limit system
         if self.spending_limits.exists():
-            # Get all active spending limits that are applicable (threshold <= total)
+            # Get all spending limits that are applicable (threshold <= total)
             applicable_limits = self.spending_limits.filter(
-                amount_threshold__lte=total,
-                active=True
+                amount_threshold__lte=total
             ).order_by('amount_threshold')
             
             # If any limits are applicable, documents are required
@@ -228,15 +224,6 @@ class CategorySpendingLimit(models.Model):
         null=True,
         verbose_name=_("Description"),
         help_text=_("Description de ce seuil de dépense")
-    )
-    order = models.IntegerField(
-        default=0,
-        verbose_name=_("Ordre"),
-        help_text=_("Ordre d'affichage (les seuils sont vérifiés dans cet ordre)")
-    )
-    active = models.BooleanField(
-        default=True,
-        verbose_name=_("Actif")
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -102,7 +102,7 @@ class PurchaseOrderSerializer(ModelPropertiesMixin):
         model = PurchaseOrder
         fields = '__all__'
         read_only_fields = ('creator',)  # Set automatically from request user
-        properties = []
+        properties = ['delivery_progress']
         
         expandable_fields = {
             'creator': ('apps.authentication.serializers.UserSerializer', {'many': False}),

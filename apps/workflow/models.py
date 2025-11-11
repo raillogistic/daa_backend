@@ -30,6 +30,7 @@ class WorkflowTemplate(models.Model):
     )
     active = models.BooleanField(default=True, verbose_name=_("Actif"))
     description = models.TextField(blank=True, null=True)
+    is_deleted = models.BooleanField(default=False, verbose_name=_("Supprimé"))
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -49,11 +50,12 @@ class WorkflowTemplate(models.Model):
         document_type are automatically set to inactive.
         """
         # If this workflow is being set to active, deactivate all others
-        if self.active:
+        if self.active and not self.is_deleted:
             # Create a filter for other workflows with the same document_type
             filter_kwargs = {
                 'document_type': self.document_type,
-                'active': True
+                'active': True,
+                'is_deleted': False
             }
             
             # Exclude this instance if it exists (has pk)
@@ -68,17 +70,26 @@ class WorkflowTemplate(models.Model):
 
     def get_ordered_steps(self):
         """Get workflow steps in order"""
-        return self.steps.filter(active=True).order_by('sequence')
+        return self.steps.filter(active=True, is_deleted=False).order_by('sequence')
 
     def get_step_count(self):
         """Get number of active steps"""
-        return self.steps.filter(active=True).count()
+        return self.steps.filter(active=True, is_deleted=False).count()
 
     def validate_step_sequences(self):
         """Validate that step sequences are continuous"""
         steps = list(self.get_ordered_steps().values_list('sequence', flat=True))
         expected = list(range(1, len(steps) + 1))
         return steps == expected
+    
+    def delete(self, hard=False, *args, **kwargs):
+        """Soft delete by default, hard delete if hard=True"""
+        if hard:
+            super().delete(*args, **kwargs)
+        else:
+            self.is_deleted = True
+            self.active = False  # Also deactivate when soft deleted
+            self.save(update_fields=['is_deleted', 'active'])
 
 class WorkflowStep(models.Model):
     """Individual workflow step configuration"""
@@ -116,6 +127,7 @@ class WorkflowStep(models.Model):
         verbose_name=_("Envoyer notification")
     )
     active = models.BooleanField(default=True, verbose_name=_("Actif"))
+    is_deleted = models.BooleanField(default=False, verbose_name=_("Supprimé"))
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     
@@ -162,6 +174,15 @@ class WorkflowStep(models.Model):
 
     def __str__(self):
         return f"{self.workflow.name} - Step {self.sequence}: {self.name}"
+    
+    def delete(self, hard=False, *args, **kwargs):
+        """Soft delete by default, hard delete if hard=True"""
+        if hard:
+            super().delete(*args, **kwargs)
+        else:
+            self.is_deleted = True
+            self.active = False  # Also deactivate when soft deleted
+            self.save(update_fields=['is_deleted', 'active'])
 
 class ApprovalInstance(models.Model):
     """Tracks approval progress for a document"""
@@ -198,14 +219,16 @@ class ApprovalInstance(models.Model):
         
         return self.workflow.steps.filter(
             sequence=self.current_step_sequence,
-            active=True
+            active=True,
+            is_deleted=False
         ).first()
 
     def get_next_step(self):
         """Get next workflow step"""
         return self.workflow.steps.filter(
             sequence__gt=self.current_step_sequence,
-            active=True
+            active=True,
+            is_deleted=False
         ).order_by('sequence').first()
 
     def get_all_steps(self):
@@ -214,7 +237,7 @@ class ApprovalInstance(models.Model):
 
     def get_progress_percentage(self):
         """Calculate approval progress percentage"""
-        total_steps = self.workflow.steps.filter(active=True).count()
+        total_steps = self.workflow.steps.filter(active=True, is_deleted=False).count()
         if total_steps == 0:
             return 0
         
@@ -225,7 +248,8 @@ class ApprovalInstance(models.Model):
         """Get list of all approvers in workflow"""
         return User.objects.filter(
             workflow_steps__workflow=self.workflow,
-            workflow_steps__active=True
+            workflow_steps__active=True,
+            workflow_steps__is_deleted=False
         ).distinct()
 
     def get_pending_approver(self):

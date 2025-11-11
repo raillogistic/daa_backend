@@ -13,6 +13,7 @@ from rest_framework.filters import SearchFilter, OrderingFilter
 from rest_framework.response import Response
 from rest_framework.decorators import action
 from rest_flex_fields import is_expanded
+from django.db import transaction
 
 
 
@@ -20,7 +21,7 @@ class WorkflowTemplateViewSet(viewsets.ModelViewSet):
     """
     API endpoint for WorkflowTemplate model
     """
-    queryset = WorkflowTemplate.objects.all()
+    queryset = WorkflowTemplate.objects.filter(is_deleted=False)
     serializer_class = WorkflowTemplateSerializer
     permission_classes = [IsAuthenticated]
     filterset_class = WorkflowTemplateFilter
@@ -28,6 +29,16 @@ class WorkflowTemplateViewSet(viewsets.ModelViewSet):
     search_fields = []
     ordering_fields = ['id']
     ordering = ['-id']
+    
+    def get_queryset(self):
+        """Filter out soft-deleted workflows"""
+        return WorkflowTemplate.objects.filter(is_deleted=False)
+    
+    def destroy(self, request, *args, **kwargs):
+        """Override destroy to use soft delete"""
+        instance = self.get_object()
+        instance.delete(hard=False)  # Soft delete
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 
@@ -36,7 +47,7 @@ class WorkflowStepViewSet(viewsets.ModelViewSet):
     """
     API endpoint for WorkflowStep model
     """
-    queryset = WorkflowStep.objects.all()
+    queryset = WorkflowStep.objects.filter(is_deleted=False)
     serializer_class = WorkflowStepSerializer
     permission_classes = [IsAuthenticated]
     filterset_class = WorkflowStepFilter
@@ -47,7 +58,7 @@ class WorkflowStepViewSet(viewsets.ModelViewSet):
 
 
     def get_queryset(self):
-        queryset = WorkflowStep.objects.all()
+        queryset = WorkflowStep.objects.filter(is_deleted=False)
         if is_expanded(self.request, 'workflow'):
             queryset = queryset.select_related('workflow') 
 
@@ -56,6 +67,81 @@ class WorkflowStepViewSet(viewsets.ModelViewSet):
 
 
         return queryset
+    
+    def destroy(self, request, *args, **kwargs):
+        """Override destroy to use soft delete"""
+        instance = self.get_object()
+        instance.delete(hard=False)  # Soft delete
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=False, methods=['post'], permission_classes=[IsAuthenticated])
+    def swap_sequences(self, request):
+        """
+        Swap sequences between two workflow steps atomically.
+        Expects: {'step1_id': <id>, 'step2_id': <id>}
+        """
+        step1_id = request.data.get('step1_id')
+        step2_id = request.data.get('step2_id')
+        
+        if not step1_id or not step2_id:
+            return Response({
+                'error': 'step1_id et step2_id sont requis',
+                'status': 'error'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+            step1 = self.get_queryset().get(id=step1_id)
+            step2 = self.get_queryset().get(id=step2_id)
+        except WorkflowStep.DoesNotExist:
+            return Response({
+                'error': 'Une ou plusieurs étapes introuvables',
+                'status': 'error'
+            }, status=status.HTTP_404_NOT_FOUND)
+        
+        # Verify both steps belong to the same workflow
+        if step1.workflow_id != step2.workflow_id:
+            return Response({
+                'error': 'Les étapes doivent appartenir au même workflow',
+                'status': 'error'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Swap sequences atomically using a transaction
+        try:
+            with transaction.atomic():
+                # Use a temporary sequence value to avoid unique constraint violation
+                temp_sequence = -999999  # Temporary value that shouldn't conflict
+                
+                # Store original sequences
+                seq1 = step1.sequence
+                seq2 = step2.sequence
+                
+                # Swap using temporary value
+                step1.sequence = temp_sequence
+                step1.save(update_fields=['sequence'])
+                
+                step2.sequence = seq1
+                step2.save(update_fields=['sequence'])
+                
+                step1.sequence = seq2
+                step1.save(update_fields=['sequence'])
+            
+            return Response({
+                'message': 'Séquences échangées avec succès',
+                'status': 'success',
+                'step1': {
+                    'id': step1.id,
+                    'sequence': step1.sequence
+                },
+                'step2': {
+                    'id': step2.id,
+                    'sequence': step2.sequence
+                }
+            })
+        except Exception as e:
+            return Response({
+                'error': f'Erreur lors de l\'échange des séquences: {str(e)}',
+                'status': 'error'
+            }, status=status.HTTP_400_BAD_REQUEST)
 
 
 

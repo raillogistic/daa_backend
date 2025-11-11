@@ -4,8 +4,8 @@ from .models import DocumentType, ProductCategory, CategoryDocument
 
 @admin.register(DocumentType)
 class DocumentTypeAdmin(admin.ModelAdmin):
-    list_display = ['name', 'code', 'active']
-    list_filter = ['active']
+    list_display = ['name', 'code']
+    list_filter = []
     search_fields = ['name', 'code']
     ordering = ['name']
 
@@ -19,8 +19,8 @@ class CategoryDocumentInline(admin.TabularInline):
 
 @admin.register(ProductCategory)
 class ProductCategoryAdmin(admin.ModelAdmin):
-    list_display = ['name', 'reference', 'spending_limit', 'active']
-    list_filter = ['active', 'created_at']
+    list_display = ['name', 'reference', 'spending_limit']
+    list_filter = ['created_at']
     search_fields = ['name', 'reference']
     ordering = ['name']
     inlines = [CategoryDocumentInline]

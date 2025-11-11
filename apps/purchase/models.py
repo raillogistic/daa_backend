@@ -128,12 +128,7 @@ class PurchaseRequest(ConcurrentTransitionMixin, models.Model):
 
     def _generate_reference(self):
         """Generate unique reference number for draft"""
-        from django.utils import timezone
-        year = timezone.now().year
-        count = PurchaseRequest.objects.filter(
-            reference__startswith=f'PR-{year}'
-        ).count() + 1
-        return f'PR-{year}-{count:05d}'
+        return f'PR-DRAFT-{uuid.uuid4().hex[:8].upper()}'
     
     def _generate_request_number(self):
         """Generate unique request number with department format: DA-{DEPARTMENT_SHORTCUT}-{YEAR}-{SEQUENCE}"""
@@ -480,13 +475,11 @@ class PurchaseOrder(ConcurrentTransitionMixin, models.Model):
         related_name='purchase_orders',
         verbose_name=_("Fournisseur")
     )
-    purchase_request = models.ForeignKey(
+    purchase_requests = models.ManyToManyField(
         PurchaseRequest,
-        on_delete=models.SET_NULL,
-        null=True,
         blank=True,
-        related_name='purchase_order',
-        verbose_name=_("Demande d'achat")
+        related_name='purchase_orders',
+        verbose_name=_("Demandes d'achat")
     )
     workflow = models.ForeignKey(
         WorkflowTemplate,
@@ -713,21 +706,20 @@ class PurchaseOrder(ConcurrentTransitionMixin, models.Model):
                 _("Seules les demandes approuvées peuvent être converties")
             )
         
-        if hasattr(purchase_request, 'purchase_order') and \
-           purchase_request.purchase_order.exists():
-            raise ValidationError(
-                _("Cette demande a déjà un bon de commande")
-            )
+        # Note: With ManyToMany, a purchase request can be linked to multiple orders
+        # So we don't check if it already has an order
         
         # Note: Purchase requests don't have suppliers, so supplier must be set separately on the order
         order = cls.objects.create(
             creator=user,
             department=purchase_request.department,
-            purchase_request=purchase_request,
             title=purchase_request.title,
             description=purchase_request.description,
             notes=purchase_request.notes,
         )
+        
+        # Add the purchase request to the many-to-many relationship
+        order.purchase_requests.add(purchase_request)
         
         for req_line in purchase_request.lines.all():
             PurchaseOrderLine.objects.create(

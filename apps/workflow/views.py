@@ -39,6 +39,31 @@ class WorkflowTemplateViewSet(viewsets.ModelViewSet):
         instance = self.get_object()
         instance.delete(hard=False)  # Soft delete
         return Response(status=status.HTTP_204_NO_CONTENT)
+    
+    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    def set_active(self, request, pk=None):
+        """Set workflow as active (deactivates other workflows with same document_type)"""
+        instance = self.get_object()
+        
+        if instance.is_deleted:
+            return Response({
+                'error': 'Impossible d\'activer un workflow supprimé',
+                'status': 'error'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+            with transaction.atomic():
+                instance.active = True
+                instance.save()  # This will trigger the save() logic to deactivate others
+            return Response({
+                'message': 'Workflow défini comme actif avec succès',
+                'status': 'success'
+            })
+        except Exception as e:
+            return Response({
+                'error': f'Erreur lors de l\'activation: {str(e)}',
+                'status': 'error'
+            }, status=status.HTTP_400_BAD_REQUEST)
 
 
 

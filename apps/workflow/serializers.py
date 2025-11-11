@@ -26,6 +26,7 @@ class WorkflowStepSerializer(ModelPropertiesMixin):
         expandable_fields = {
             'workflow': ('apps.workflow.serializers.WorkflowTemplateSerializer', {'many': False}),
             'approver': ('apps.authentication.serializers.UserSerializer', {'many': False}),
+            'department': ('apps.core.serializers.DepartmentSerializer', {'many': False}),
         }
 
 

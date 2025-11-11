@@ -94,8 +94,9 @@ class WorkflowTemplate(models.Model):
 class WorkflowStep(models.Model):
     """Individual workflow step configuration"""
     APPROVER_TYPE_CHOICES = [
-        ('fixed', _('Utilisateur fixe')),
-        ('department_manager', _('Manager du département du créateur')),
+        ('requester_department_manager', _('Responsable de direction demandeuse')),
+        ('department_manager', _('Responsable de direction')),
+        ('specific_user', _('Utilisateur spécifique')),
     ]
     
     workflow = models.ForeignKey(
@@ -112,13 +113,22 @@ class WorkflowStep(models.Model):
         verbose_name=_("Approbateur"),
         null=True,
         blank=True,
-        help_text=_("Utilisateur fixe (requis si approver_type est 'fixed')")
+        help_text=_("Utilisateur spécifique (requis si approver_type est 'specific_user')")
     )
     approver_type = models.CharField(
         max_length=50,
         choices=APPROVER_TYPE_CHOICES,
-        default='fixed',
+        default='specific_user',
         verbose_name=_("Type d'approbateur")
+    )
+    department = models.ForeignKey(
+        'core.Department',
+        on_delete=models.PROTECT,
+        related_name='workflow_steps',
+        verbose_name=_("Département"),
+        null=True,
+        blank=True,
+        help_text=_("Département (requis si approver_type est 'department_manager')")
     )
     required = models.BooleanField(default=True, verbose_name=_("Obligatoire"))
     send_email = models.BooleanField(default=True, verbose_name=_("Envoyer email"))
@@ -134,12 +144,13 @@ class WorkflowStep(models.Model):
     def get_approver_for_document(self, document):
         """
         Get the actual approver for a document based on approver_type.
-        For 'fixed' type, returns the fixed approver.
-        For 'department_manager' type, returns the manager of the document creator's department.
+        - 'requester_department_manager': returns the manager of the document creator's department
+        - 'department_manager': returns the manager of the selected department
+        - 'specific_user': returns the selected user
         """
-        if self.approver_type == 'fixed':
+        if self.approver_type == 'specific_user':
             return self.approver
-        elif self.approver_type == 'department_manager':
+        elif self.approver_type == 'requester_department_manager':
             # Get the creator's department manager
             creator = getattr(document, 'creator', None)
             if not creator:
@@ -150,15 +161,25 @@ class WorkflowStep(models.Model):
                 return None
             
             return getattr(department, 'manager', None)
+        elif self.approver_type == 'department_manager':
+            # Get the manager of the selected department
+            if not self.department:
+                return None
+            return getattr(self.department, 'manager', None)
         return None
     
     def clean(self):
-        """Validate that approver is set when approver_type is 'fixed'"""
+        """Validate that required fields are set based on approver_type"""
         from django.core.exceptions import ValidationError
         
-        if self.approver_type == 'fixed' and not self.approver:
+        if self.approver_type == 'specific_user' and not self.approver:
             raise ValidationError({
-                'approver': _("L'approbateur est requis lorsque le type est 'Utilisateur fixe'")
+                'approver': _("L'approbateur est requis lorsque le type est 'Utilisateur spécifique'")
+            })
+        
+        if self.approver_type == 'department_manager' and not self.department:
+            raise ValidationError({
+                'department': _("Le département est requis lorsque le type est 'Responsable de direction'")
             })
     
     def save(self, *args, **kwargs):

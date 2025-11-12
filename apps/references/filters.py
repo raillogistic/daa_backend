@@ -8,3 +8,4 @@ from .serializers import *
 from src.utils import generate_filter_set
 
 SupplierFilter = generate_filter_set(Supplier)
+DynamicStatusFilter = generate_filter_set(DynamicStatus)

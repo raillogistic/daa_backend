@@ -9,7 +9,7 @@ from decimal import Decimal
 import uuid
 
 from apps.core.models import Department
-from apps.references.models import Supplier
+from apps.references.models import Supplier, DynamicStatus
 from apps.products.models import ProductCategory, DocumentType
 from apps.workflow.models import WorkflowTemplate, ApprovalInstance
 
@@ -56,6 +56,15 @@ class PurchaseRequest(ConcurrentTransitionMixin, models.Model):
     
     # Status
     status = FSMField(default='draft', choices=STATUS_CHOICES, protected=True)
+    completion_status = models.ForeignKey(
+        DynamicStatus,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='purchase_requests',
+        verbose_name=_("Statut de complétion"),
+        help_text=_("Statut de complétion dynamique (uniquement pour les demandes validées)")
+    )
     
     # Metadata
     title = models.CharField(max_length=200, verbose_name=_("Titre"))
@@ -1025,7 +1034,6 @@ class OrderAttachment(models.Model):
             self.filename = self.file.name
         super().save(*args, **kwargs)
 
-
 class DeliveryConfirmation(models.Model):
     """Delivery Confirmation - tracks individual deliveries for purchase order lines"""
     order = models.ForeignKey(
@@ -1144,7 +1152,6 @@ class DeliveryConfirmation(models.Model):
         
         line.received_quantity = total_received
         line.save(update_fields=['received_quantity'])
-
 
 class DeliveryNote(models.Model):
     """Delivery Note - tracks delivery notes for purchase orders"""

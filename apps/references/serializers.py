@@ -22,3 +22,10 @@ class UserReferenceSerializer(ModelPropertiesMixin):
         model = CustomUser
         fields = ['id']
         properties = ['desc']
+
+
+class DynamicStatusSerializer(ModelPropertiesMixin):
+    class Meta:
+        model = DynamicStatus
+        fields = '__all__'
+        properties = ['desc']

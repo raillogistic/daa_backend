@@ -217,6 +217,8 @@ class PurchaseRequestViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['get'], permission_classes=[IsAuthenticated])
     def print_pdf(self, request, pk=None):
         """Generate and return PDF for purchase request"""
+        from src.utils import generate_pdf
+        
         purchase_request = self.get_object()
         lines = purchase_request.lines.all().order_by('sequence', 'id')
         
@@ -245,7 +247,9 @@ class PurchaseRequestViewSet(viewsets.ModelViewSet):
             'total_amount': total_amount,
             'amount_in_words': amount_in_words,
         }
+        # generate_pdf = generate_pdf(request, context, header='purchase/simple_header.html', main='purchase/demandeachat.html', filename='purchase_request_pdf')
         
+        # return generate_pdf
         # Render HTML template
         html_string = render_to_string('purchase/purchase_request_pdf.html', context)
         
@@ -274,6 +278,46 @@ class PurchaseRequestViewSet(viewsets.ModelViewSet):
                 'error': f'Error generating PDF: {str(e)}',
                 'status': 'error'
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    @action(detail=True, methods=['patch'], permission_classes=[IsAuthenticated])
+    def update_completion_status(self, request, pk=None):
+        """Update completion status for approved purchase request"""
+        purchase_request = self.get_object()
+        
+        # Only allow updating completion status for approved requests
+        if purchase_request.status != 'approved':
+            return Response({
+                'error': 'Le statut de complétion ne peut être modifié que pour les demandes approuvées',
+                'status': 'error'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        completion_status_id = request.data.get('completion_status')
+        
+        try:
+            if completion_status_id:
+                from apps.references.models import DynamicStatus
+                completion_status = DynamicStatus.objects.get(id=completion_status_id)
+                purchase_request.completion_status = completion_status
+            else:
+                purchase_request.completion_status = None
+            
+            purchase_request.save()
+            serializer = self.get_serializer(purchase_request)
+            return Response({
+                'message': 'Statut de complétion mis à jour avec succès',
+                'data': serializer.data,
+                'status': 'success'
+            })
+        except DynamicStatus.DoesNotExist:
+            return Response({
+                'error': 'Statut dynamique introuvable',
+                'status': 'error'
+            }, status=status.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return Response({
+                'error': str(e),
+                'status': 'error'
+            }, status=status.HTTP_400_BAD_REQUEST)
 
 
 
@@ -293,10 +337,24 @@ class PurchaseRequestLineViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         queryset = PurchaseRequestLine.objects.all()
+        
+        # Filter by department - users only see their department's request lines
+        # unless they are staff or have is_direction_des_achat flag
+        user = self.request.user
+        if not user.is_staff and not getattr(user, 'is_direction_des_achat', False):
+            # Check if user has a department assigned
+            if user.department:
+                queryset = queryset.filter(request__department=user.department)
+            else:
+                # If user has no department, show nothing
+                queryset = queryset.none()
+        
         if is_expanded(self.request, 'request'):
-            queryset = queryset.select_related('request') 
-
-
+            queryset = queryset.select_related('request')
+            if is_expanded(self.request, 'request.department'):
+                queryset = queryset.select_related('request__department')
+            if is_expanded(self.request, 'request.creator'):
+                queryset = queryset.select_related('request__creator')
 
         return queryset
 
@@ -392,8 +450,8 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
         if is_expanded(self.request, 'supplier'):
             queryset = queryset.select_related('supplier') 
 
-        if is_expanded(self.request, 'purchase_request'):
-            queryset = queryset.select_related('purchase_request') 
+        if is_expanded(self.request, 'purchase_requests'):
+            queryset = queryset.prefetch_related('purchase_requests') 
 
         if is_expanded(self.request, 'workflow'):
             queryset = queryset.select_related('workflow') 

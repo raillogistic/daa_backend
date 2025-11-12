@@ -21,6 +21,7 @@ class PurchaseRequestSerializer(ModelPropertiesMixin):
             'creator': ('apps.authentication.serializers.UserSerializer', {'many': False}),
             'department': ('apps.core.serializers.DepartmentSerializer', {'many': False}),
             'workflow': ('apps.workflow.serializers.WorkflowTemplateSerializer', {'many': False}),
+            'completion_status': ('apps.references.serializers.DynamicStatusSerializer', {'many': False}),
         }
     
     def create(self, validated_data):
@@ -108,7 +109,7 @@ class PurchaseOrderSerializer(ModelPropertiesMixin):
             'creator': ('apps.authentication.serializers.UserSerializer', {'many': False}),
             'department': ('apps.core.serializers.DepartmentSerializer', {'many': False}),
             'supplier': ('apps.references.serializers.SupplierSerializer', {'many': False}),
-            'purchase_request': ('apps.purchase.serializers.PurchaseRequestSerializer', {'many': False}),
+            'purchase_requests': ('apps.purchase.serializers.PurchaseRequestSerializer', {'many': True}),
             'workflow': ('apps.workflow.serializers.WorkflowTemplateSerializer', {'many': False}),
         }
     

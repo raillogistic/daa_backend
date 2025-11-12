@@ -52,3 +52,18 @@ class UserReferenceViewSet(viewsets.ReadOnlyModelViewSet):
     search_fields = ['username', 'first_name', 'last_name', 'email']
     ordering_fields = ['id', 'username', 'first_name', 'last_name']
     ordering = ['last_name', 'first_name']
+
+
+class DynamicStatusViewSet(viewsets.ModelViewSet):
+    """
+    API endpoint for DynamicStatus
+    Used for dropdowns and selects in forms
+    """
+    queryset = DynamicStatus.objects.all()
+    serializer_class = DynamicStatusSerializer
+    permission_classes = [IsAuthenticated]
+    filterset_class = DynamicStatusFilter
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    search_fields = ['name']
+    ordering_fields = ['id', 'name']
+    ordering = ['name']

@@ -143,3 +143,29 @@ class Supplier(models.Model):
             'spending_by_year_category': spending_by_year_category,
             'total_spending': float(self.get_total_spending()),
         }
+
+
+class DynamicStatus(models.Model):
+    """Dynamic status for purchase requests - dynamically managed"""
+    name = models.CharField(max_length=100, unique=True, verbose_name=_("Nom du statut"))
+    color = models.CharField(
+        max_length=50,
+        default='#1890ff',
+        verbose_name=_("Couleur"),
+        help_text=_("Couleur pour l'affichage (format hexadécimal, ex: #1890ff)")
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    @property
+    def desc(self):
+        """Return name for use in reference selects"""
+        return self.name
+    
+    class Meta:
+        verbose_name = _("Statut dynamique")
+        verbose_name_plural = _("Statuts dynamiques")
+        ordering = ['name']
+    
+    def __str__(self):
+        return self.name

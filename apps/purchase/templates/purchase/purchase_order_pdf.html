@@ -7,18 +7,23 @@
     <style>
         @page {
             size: A4;
-            margin: 1.5cm;
-            border: 3px solid #FF8C00;
-            
-            @top-center {
+            margin-top: 10cm;
+            margin-bottom: 3cm;
+            margin-left: 1.27cm;
+            margin-right: 1.27cm;
+            border-bottom: 1px solid black;
+
+            @top-left {
                 content: element(header);
+                repeat: page;
+                width: 100%;
+                vertical-align: top;
             }
-            
-            @bottom-center {
-                content: "Page " counter(page) " / " counter(pages);
-                font-size: 9pt;
-                color: #666;
-                padding-top: 5px;
+
+            @bottom-left {
+                content: element(footer);
+                repeat: page;
+                width: 100%;
             }
         }
         
@@ -33,37 +38,131 @@
         
         #header {
             position: running(header);
+            margin-top: 0;
+            padding-top: 0.8cm;
             width: 100%;
-            border-bottom: 2px solid #000;
-            padding-bottom: 15px;
-            margin-bottom: 20px;
-            background: white;
-        }
-        
-        .header {
-            display: flex;
-            justify-content: space-between;
-        }
-        
-        .company-info {
-            flex: 1;
-        }
-        
-        .company-name {
-            font-weight: bold;
-            font-size: 14pt;
-            margin-bottom: 5px;
-        }
-        
-        .company-details {
+            vertical-align: top;
             font-size: 9pt;
             line-height: 1.6;
         }
         
-        .logo {
-            max-width: 120px;
-            max-height: 80px;
-            margin-bottom: 10px;
+        .header-container {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            width: 100%;
+        }
+        
+        .header-row-1 {
+            display: flex;
+            width: 100%;
+            gap: 10px;
+            border-bottom: 2px solid #000;
+            padding-bottom: 12px;
+            margin-bottom: 8px;
+        }
+        
+        .header-row-1-left {
+            flex: 0 0 50%;
+            width: 50%;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+        
+        .header-row-1-right {
+            flex: 0 0 50%;
+            width: 50%;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        
+        .header-title {
+            font-size: 14pt;
+            font-weight: bold;
+            text-transform: uppercase;
+            margin-bottom: 5px;
+        }
+        
+        .header-company-name {
+            font-size: 10pt;
+            line-height: 1;
+            margin-bottom: -3px;
+        }
+        
+        .header-secondary-name {
+            font-size: 10pt;
+            margin-bottom: -3px;
+        }
+        
+        .header-contact-line {
+            font-size: 9pt;
+            margin-bottom: -3px;
+
+        }
+        
+        .header-logo {
+            max-width: 150px;
+        }
+        
+        .header-order-number {
+            font-size: 12pt;
+            margin-bottom: -5px;
+        }
+        
+        .header-order-date {
+            font-size: 9pt;
+        }
+        
+        .header-row-2 {
+            width: 100%;
+            margin-top: 5px;
+        }
+        
+        .header-supplier-info {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            margin-top: 5px;
+        }
+        
+        .header-supplier-registration {
+            margin-top: 5px;
+        }
+        
+        .header-row-3 {
+            width: 100%;
+            margin-top: 5px;
+        }
+        
+        .header-summary-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 8px;
+            font-size: 8pt;
+        }
+        
+        .header-summary-table th,
+        .header-summary-table td {
+            border: 1px solid #ccc;
+            padding: 6px 8px;
+            text-align: left;
+        }
+        
+        .header-summary-table th {
+            background-color: #f5f5f5;
+            font-weight: bold;
+        }
+        
+        .header-summary-table td {
+            text-align: left;
+            background-color: #fff;
+        } 
+
+        .company-details {
+            font-size: 9pt;
+            line-height: 1.6;
         }
         
         .document-title {
@@ -82,7 +181,7 @@
         
         .info-block {
             flex: 1;
-            margin: 0 10px;
+            margin: 0 0px;
         }
         
         .info-block h3 {
@@ -94,7 +193,7 @@
         }
         
         .info-block p {
-            margin: 5px 0;
+            margin: 0px;
             font-size: 10pt;
         }
         
@@ -102,25 +201,30 @@
             width: 100%;
             border-collapse: collapse;
             margin-bottom: 30px;
+            border-top: 1px solid #ccc;
         }
         
         .lines-table th {
-            background-color: #f0f0f0;
-            border: 1px solid #000;
-            padding: 8px;
+            background-color: #f5f5f5;
+            border: 1px solid #ccc;
+            padding: 10px;
             text-align: left;
             font-weight: bold;
-            font-size: 10pt;
+            font-size: 8pt;
+        }
+        
+        .lines-table thead th {
+            border-top: 1px solid #ccc;
         }
         
         .lines-table td {
-            border: 1px solid #000;
-            padding: 8px;
-            font-size: 10pt;
+            border: 1px solid #ccc;
+            padding: 10px;
+            font-size: 8pt;
         }
         
         .lines-table tr:nth-child(even) {
-            background-color: #f9f9f9;
+            background-color: #fafafa;
         }
         
         .text-right {
@@ -131,51 +235,132 @@
             text-align: center;
         }
         
-        .totals {
-            width: 100%;
+        .totals-wrapper {
+            display: flex;
+            gap: 0px;
             margin-bottom: 30px;
-        }
-        
-        .totals table {
+            align-items: stretch;
             width: 100%;
-            border-collapse: collapse;
+            box-sizing: border-box;
         }
         
-        .totals td {
-            padding: 5px 10px;
-            font-size: 10pt;
+        .totals-left {
+            flex: 1 1 55%;
+            min-width: 0;
+            display: flex;
+            align-items: stretch;
+            box-sizing: border-box;
         }
         
-        .totals td:first-child {
-            text-align: right;
-            font-weight: bold;
-            width: 60%;
+        .totals-center {
+            flex: 0 0 5%;
+            min-width: 0;
+            box-sizing: border-box;
         }
-        
-        .totals td:last-child {
-            text-align: right;
-            border: 1px solid #000;
-            width: 40%;
-        }
-        
-        .totals .total-row {
-            font-weight: bold;
-            font-size: 12pt;
-            background-color: #f0f0f0;
+
+        .totals-right {
+            flex: 1 1 40%;
+            min-width: 0;
+            display: flex;
+            align-items: stretch;
+            box-sizing: border-box;
         }
         
         .amount-in-words {
-            margin: 20px 0;
+            width: 100%;
             padding: 10px;
             background-color: #f9f9f9;
             border: 1px solid #ccc;
             font-size: 10pt;
             font-style: italic;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
         }
         
         .amount-in-words strong {
             font-weight: bold;
             font-style: normal;
+        }
+        
+        /* Totals Table - Receipt Style */
+        .totals {
+            width: 100%;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+        
+        .totals table {
+            width: 100%;
+            border-collapse: collapse;
+            height: 100%;
+            border: none;
+            box-sizing: border-box;
+            table-layout: fixed;
+        }
+        
+        .totals tr {
+            border: none;
+        }
+        
+        .totals td {
+            padding: 6px 5px;
+            font-size: 10pt;
+            border: none;
+            vertical-align: center;
+            box-sizing: border-box;
+            word-wrap: break-word;
+            overflow: hidden;
+        }
+        
+        .totals td:first-child {
+            text-align: left;
+            font-weight: normal;
+            width: 33.33%;
+        }
+        
+        .totals td:last-child {
+            text-align: right;
+            width: 66.66%;
+            font-weight: 500;
+        }
+        
+        /* Separator before total */
+        .totals .total-separator {
+            height: 0;
+            padding: 0;
+            border: none;
+            line-height: 0;
+            width: 100%;
+        }
+        
+        .totals .total-separator td {
+            padding: 0;
+            height: 0;
+            line-height: 0;
+            position: relative;
+            border: none;
+        }
+        
+        .totals .total-separator td::before {
+            content: '';
+            display: block;
+            border-top: 1px dashed #000000;
+            margin: 10px 0;
+            width: 100%;
+        }
+        
+        /* Total row styling */
+        .totals .total-row td {
+            padding-top: 10px;
+            padding-bottom: 6px;
+            font-weight: bold;
+            font-size: 12pt;
+        }
+        
+        .totals .total-row td:first-child,
+        .totals .total-row td:last-child {
+            font-weight: bold;
         }
         
         .signatures {
@@ -210,79 +395,176 @@
             font-weight: bold;
             margin-bottom: 10px;
         }
+        
+        #footer {
+            position: running(footer);
+            margin-bottom: 0.5cm;
+            width: 100%;
+        }
+        
+        .footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 20px;
+        }
+        
+        .footer-left {
+            flex: 0 0 90%;
+            width: 90%;
+            font-size: 8pt;
+            line-height: 1.4;
+        }
+        
+        .footer-right {
+            flex: 0 0 10%;
+            width: 10%;
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            font-size: 9pt;
+            color: #666;
+        }
+        
+        .page-number::before {
+            content: counter(page);
+        }
+        
+        .total-pages::before {
+            content: counter(pages);
+        }
+        
+        .footer-info {
+            margin: 2px 0;
+        }
+
+        .title-header {
+            width: 100%;
+            text-align: left;
+            font-size: 18pt;
+            font-weight: bold;
+            text-transform: uppercase;
+            padding-top: 20px;
+        }
     </style>
 </head>
 <body>
-    <!-- Header that repeats on every page inside the orange frame -->
+    {% load humanize %}
+    <!-- Header with 3 main rows -->
     <div id="header">
-        <div class="header">
-            <div class="company-info">
-                {% if company.logo %}
-                <img src="{{ logo_data_uri }}" alt="Logo" class="logo">
+        <div class="header-container">
+            <!-- Row 1: 2 columns (50% each) -->
+            <div class="header-row-1">
+                <!-- Left column: Document info -->
+                <div class="header-row-1-left">
+                    <div class="header-title">BON DE COMMANDE</div>
+                    <div class="header-company-name">{{ company.company_name|default:"Entreprise" }}</div>
+                    {% if company.secondary_name %}
+                    <div class="header-secondary-name">{{ company.secondary_name }}</div>
+                    {% endif %}
+                    <div class="header-contact-line">
+                        Tél: {{ company.phone|default:"-" }} - Fax: {{ company.fax|default:"-" }}
+                    </div>
+                    <div class="header-contact-line">Email: {{ company.email|default:"-" }}</div>
+                    <div class="header-contact-line">SiteWeb: {{ company.website|default:"-" }}</div>
+                </div>
+                <!-- Right column: 3 rows (logo, order number, date) -->
+                <div class="header-row-1-right">
+                    {% if company.logo %}
+                    <div>
+                        <img src="{{ logo_data_uri }}" alt="Logo" class="header-logo">
+                    </div>
+                    {% endif %}
+                    <div class="header-order-number">
+                        <strong>BON DE COMMANDE</strong> {{ order.order_number|default:order.reference|default:"DRAFT" }}
+                    </div>
+                    <div class="header-order-date">
+                        <strong>Date:</strong> {{ order.created_at }}
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Row 2: Supplier info (100% width) -->
+            <div class="header-row-2">
+                <div><strong style="font-size: 14pt;"> {{ supplier.name|default:"-" }}</strong></div>
+                {% if supplier.address %}
+                <div><strong>Adresse: </strong>{{ supplier.address|linebreaksbr }}</div>
                 {% endif %}
-                <div class="company-name">{{ company.company_name|default:"Entreprise" }}</div>
-                {% if company.secondary_name %}
-                <div class="company-details">{{ company.secondary_name }}</div>
-                {% endif %}
-                {% if company.address %}
-                <div class="company-details">{{ company.address|linebreaks }}</div>
-                {% endif %}
-                {% if company.phone %}
-                <div class="company-details">Tél: {{ company.phone }}</div>
-                {% endif %}
-                {% if company.email %}
-                <div class="company-details">Email: {{ company.email }}</div>
-                {% endif %}
-                {% if company.nif %}
-                <div class="company-details">NIF: {{ company.nif }}</div>
-                {% endif %}
-                {% if company.rc %}
-                <div class="company-details">RC: {{ company.rc }}</div>
-                {% endif %}
+                <div >
+                    {% if supplier.rc %}<strong>RC:</strong> {{ supplier.rc }}{% if supplier.nif or supplier.nis or supplier.art %} | {% endif %}{% endif %}
+                    {% if supplier.nif %}<strong>NIF:</strong> {{ supplier.nif }}{% if supplier.nis or supplier.art %} | {% endif %}{% endif %}
+                    {% if supplier.nis %}<strong>NIS:</strong> {{ supplier.nis }}{% if supplier.art %} | {% endif %}{% endif %}
+                    {% if supplier.art %}<strong>ART:</strong> {{ supplier.art }}{% endif %}
+                </div>
+            </div>
+            
+            <!-- Row 3: Summary table (100% width) -->
+            <div class="header-row-3">
+                <table class="header-summary-table">
+                    <thead>
+                        <tr>
+                            <th>N° Commande</th>
+                            <th>Total HT</th>
+                            <th>Total TVA</th>
+                            <th>Total TTC</th>
+                            {% if order.remise and order.remise > 0 %}
+                            <th>Total Remise</th>
+                            {% endif %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>{{ order.order_number|default:order.reference|default:"DRAFT" }}</td>
+                            <td>{{ total_before_tva|floatformat:2 }} DA</td>
+                            <td>{{ total_tva|floatformat:2 }} DA</td>
+                            <td>{{ total_amount|floatformat:2 }} DA</td>
+                            {% if order.remise and order.remise > 0 %}
+                            <td>
+                                {% if order.remise < 100 %}
+                                    {{ order.remise|floatformat:2 }}%
+                                {% else %}
+                                    {{ order.remise|floatformat:2 }} DA
+                                {% endif %}
+                            </td>
+                            {% endif %}
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Footer that repeats on every page -->
+    <div id="footer">
+        <div class="footer">
+            <div class="footer-left">
+               
+                <div class="footer-info"> 
+                    {% if company.address %}{{ company.address|linebreaksbr }} |  {% endif %}
+                    {% if company.rib %}COMPTE BANCAIRE {{ company.bank_name }} RIB :  {{ company.rib }}  {% endif %} <br>
+                    {% if company.capital  %} CAPITAL DE  {{ company.capital|intcomma }} |  {% endif %}
+                    {% if company.rc %} RC : {{ company.rc }} |  {% endif %}
+                    {% if company.ai %} AI : {{ company.ai }} |  {% endif %}
+                    {% if company.nif %} NIF : {{ company.nif }} | {% endif %}
+                    {% if company.nis %} NIS : {{ company.nis }}  {% endif %}
+         
+                   
+                </div>
+             
+                
+               
+            </div>
+            <div class="footer-right">
+                <div>Page <span class="page-number"></span> / <span class="total-pages"></span></div>
             </div>
         </div>
     </div>
     
     <!-- Main content area -->
     <div>
-        <div class="document-title">Bon de Commande</div>
         
-        <div class="order-info">
-            <div class="info-block">
-                <h3>Informations de la commande</h3>
-                <p><strong>N° de commande:</strong> {{ order.order_number|default:order.reference|default:"DRAFT" }}</p>
-                <p><strong>Date:</strong> {{ order.created_at|date:"d/m/Y" }}</p>
-                <p><strong>Référence:</strong> {{ order.reference|default:"-" }}</p>
-                {% if order.title %}
-                <p><strong>Titre:</strong> {{ order.title }}</p>
-                {% endif %}
-            </div>
-            
-            <div class="info-block">
-                <h3>Fournisseur</h3>
-                <p><strong>Nom:</strong> {{ supplier.name|default:"-" }}</p>
-                {% if supplier.address %}
-                <p><strong>Adresse:</strong> {{ supplier.address|linebreaks }}</p>
-                {% endif %}
-                {% if supplier.phone %}
-                <p><strong>Tél:</strong> {{ supplier.phone }}</p>
-                {% endif %}
-                {% if supplier.email %}
-                <p><strong>Email:</strong> {{ supplier.email }}</p>
-                {% endif %}
-                {% if supplier.nif %}
-                <p><strong>NIF:</strong> {{ supplier.nif }}</p>
-                {% endif %}
-            </div>
-            
-            <div class="info-block">
-                <h3>Département</h3>
-                <p><strong>Nom:</strong> {{ department.name|default:"-" }}</p>
-                {% if creator %}
-                <p><strong>Créateur:</strong> {{ creator.get_full_name|default:creator.username }}</p>
-                {% endif %}
-            </div>
-        </div>
+        
+
         
         <table class="lines-table">
             <thead>
@@ -307,13 +589,13 @@
                         {% endif %}
                     </td>
                     <td class="text-center">{{ line.quantity|floatformat:2 }}</td>
-                    <td class="text-right">{{ line.unit_price|floatformat:2 }} DA</td>
+                    <td class="text-right">{{ line.unit_price|floatformat:2 }}</td>
                     <td class="text-right">
                         {% if line.remise %}
                             {% if line.remise < 100 %}
                                 {{ line.remise|floatformat:2 }}%
                             {% else %}
-                                {{ line.remise|floatformat:2 }} DA
+                                {{ line.remise|floatformat:2 }}
                             {% endif %}
                         {% else %}
                             -
@@ -326,7 +608,7 @@
                             -
                         {% endif %}
                     </td>
-                    <td class="text-right">{{ line.get_line_total_before_tva|floatformat:2 }} DA</td>
+                    <td class="text-right">{{ line.get_line_total_before_tva|floatformat:2 }}</td>
                 </tr>
                 {% empty %}
                 <tr>
@@ -336,27 +618,50 @@
             </tbody>
         </table>
         
-        <div class="totals">
-            <table>
-                <tr>
-                    <td>Total HT:</td>
-                    <td>{{ total_before_tva|floatformat:2 }} DA</td>
-                </tr>
-                {% if order.tva_enabled and total_tva > 0 %}
-                <tr>
-                    <td>TVA (19%):</td>
-                    <td>{{ total_tva|floatformat:2 }} DA</td>
-                </tr>
-                {% endif %}
-                <tr class="total-row">
-                    <td>Total TTC:</td>
-                    <td>{{ total_amount|floatformat:2 }} DA</td>
-                </tr>
-            </table>
-        </div>
-        
-        <div class="amount-in-words">
-            <strong>Arrêté le présent bon de commande à la somme de:</strong> {{ amount_in_words }}
+        <div class="totals-wrapper">
+            <div class="totals-left">
+                <div class="amount-in-words">
+                    <strong style="font-weight: bold;">Arrêté le présent bon de commande à la somme de:</strong> {{ amount_in_words }}
+                </div>
+            </div>
+            <div class="totals-center">
+                
+            </div>
+            <div class="totals-right">
+                <div class="totals">
+                    <table>
+                        <tr>
+                            <td>Total HT:</td>
+                            <td>{{ subtotal_from_lines|floatformat:2 }} DA</td>
+                        </tr>
+                        {% if order.remise and order.remise > 0 and discount_amount > 0 %}
+                        <tr>
+                            <td>Remise:</td>
+                            <td>
+                                {% if order.remise < 100 %}
+                                    -{{ discount_amount }} DA ({{ order.remise }}%)
+                                {% else %}
+                                    -{{ discount_amount|floatformat:2 }} DA
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endif %}
+                        {% if order.tva_enabled and total_tva > 0 %}
+                        <tr>
+                            <td>TVA (19%):</td>
+                            <td>{{ total_tva|floatformat:2 }} DA</td>
+                        </tr>
+                        {% endif %}
+                        <tr class="total-separator">
+                            <td colspan="2"></td>
+                        </tr>
+                        <tr class="total-row">
+                            <td>Total TTC:</td>
+                            <td>{{ total_amount|floatformat:2 }} DA</td>
+                        </tr>
+                    </table>
+                </div>
+            </div>
         </div>
         
         {% if order.notes %}
@@ -367,12 +672,7 @@
         {% endif %}
         
         <div class="signatures">
-            <div class="signature-block">
-                <div class="signature-line">Fournisseur</div>
-            </div>
-            <div class="signature-block">
-                <div class="signature-line">Service des Achats</div>
-            </div>
+          
         </div>
     </div>
 </body>

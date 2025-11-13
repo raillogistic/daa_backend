@@ -742,6 +742,8 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
         logo_data_uri = getCompanyLogoUrl()
         
         # Calculate totals
+        subtotal_from_lines = order.get_subtotal_from_lines()
+        discount_amount = order.calculate_discount_amount(subtotal_from_lines) if order.remise and order.remise > 0 else Decimal('0')
         total_before_tva = order.get_total_before_tva()
         total_tva = order.get_order_tva_amount()
         total_amount = order.get_total_amount()
@@ -758,6 +760,8 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
             'supplier': order.supplier,
             'department': order.department,
             'creator': order.creator,
+            'subtotal_from_lines': subtotal_from_lines,
+            'discount_amount': discount_amount,
             'total_before_tva': total_before_tva,
             'total_tva': total_tva,
             'total_amount': total_amount,

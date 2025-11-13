@@ -1,7 +1,7 @@
 from django.core.mail import send_mail
 from django.conf import settings
 from django.contrib.auth.models import User
-from .models import Notification, EmailLog
+from .models import Notification, EmailLog, NotificationTemplate
 import threading
 
 
@@ -154,9 +154,55 @@ class PurchaseNotificationService:
         doc_type = document.__class__.__name__
         doc_ref = getattr(document, 'reference', 'N/A')
         
+        # Determine document type for template lookup
+        document_type = 'purchase_request' if doc_type == 'PurchaseRequest' else 'purchase_order'
+        
+        # Try to get template
+        template = NotificationTemplate.get_active_template(document_type, 'approval_request')
+        
+        # Prepare context for template
+        context = {
+            'approver_name': approver.get_full_name(),
+            'approver_email': approver.email,
+            'document_reference': doc_ref,
+            'order_number': getattr(document, 'order_number', ''),
+            'document_title': document.title,
+            'creator_name': document.creator.get_full_name(),
+            'creator_email': document.creator.email,
+            'department_name': document.department.name,
+            'supplier_name': getattr(document, 'supplier', None) and document.supplier.name or '',
+            'step_name': step.name,
+            'document_url': f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/purchase-requests/{document.id}" if document_type == 'purchase_request' else f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/purchase-orders/{document.id}",
+        }
+        
+        # Use template if available, otherwise use default
+        if template:
+            rendered = template.render(context)
+            email_subject = rendered['subject']
+            email_body = rendered['body']
+        else:
+            # Fallback to default
+            email_subject = f"[Approbation Requise] {doc_type} {doc_ref}"
+            email_body = f"""Bonjour {approver.get_full_name()},
+
+Une nouvelle {doc_type} nécessite votre approbation:
+
+Référence: {doc_ref}
+Titre: {document.title}
+Créateur: {document.creator.get_full_name()}
+Département: {document.department.name}
+Fournisseur: {getattr(document, 'supplier', None) and document.supplier.name or 'N/A'}
+
+Étape: {step.name}
+Votre Action: Approuver ou Rejeter
+
+Veuillez vous connecter au système pour traiter cette demande.
+
+Cordialement,
+Système de Gestion des Achats"""
+        
         # Notify the approver (only when it's their turn)
         title = f"Approbation requise: {doc_type} {doc_ref}"
-        
         message = (
             f"Une nouvelle demande nécessite votre approbation.\n\n"
             f"Référence: {doc_ref}\n"
@@ -165,15 +211,6 @@ class PurchaseNotificationService:
             f"Département: {document.department.name}\n"
             f"Étape: {step.name}"
         )
-        
-        email_body = f"""Bonjour {approver.get_full_name()},
-
-{message}
-
-Veuillez vous connecter au système pour traiter cette demande.
-
-Cordialement,
-Système de Gestion des Achats"""
         
         # Prepare push notification data
         push_data = {
@@ -188,7 +225,7 @@ Système de Gestion des Achats"""
             user=approver,
             title=title,
             message=message,
-            subject=f"[Approbation Requise] {doc_type} {doc_ref}",
+            subject=email_subject,
             body=email_body,
             related_object=document,
             data=push_data
@@ -244,23 +281,54 @@ Système de Gestion des Achats"""
         doc_ref = getattr(document, 'order_number', None) or \
                   getattr(document, 'reference', 'N/A')
         
-        title = f"Approuvée: {doc_type} {doc_ref}"
+        # Determine document type for template lookup
+        document_type = 'purchase_request' if doc_type == 'PurchaseRequest' else 'purchase_order'
         
+        # Try to get template
+        template = NotificationTemplate.get_active_template(document_type, 'approval_complete')
+        
+        # Prepare context for template
+        context = {
+            'document_reference': doc_ref,
+            'order_number': getattr(document, 'order_number', ''),
+            'document_title': document.title,
+            'creator_name': document.creator.get_full_name(),
+            'creator_email': document.creator.email,
+            'department_name': document.department.name,
+            'supplier_name': getattr(document, 'supplier', None) and document.supplier.name or '',
+            'document_url': f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/purchase-requests/{document.id}" if document_type == 'purchase_request' else f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/purchase-orders/{document.id}",
+        }
+        
+        # Use template if available, otherwise use default
+        if template:
+            rendered = template.render(context)
+            email_subject = rendered['subject']
+            email_body = rendered['body']
+        else:
+            # Fallback to default
+            email_subject = f"[Approuvée] {doc_type} {doc_ref}"
+            email_body = f"""Bonjour,
+
+La {doc_type} suivante a été entièrement approuvée:
+
+Référence: {doc_ref}
+Titre: {document.title}
+Créateur: {document.creator.get_full_name()}
+Département: {document.department.name}
+Fournisseur: {getattr(document, 'supplier', None) and document.supplier.name or 'N/A'}
+
+Toutes les étapes d'approbation ont été complétées avec succès.
+
+Cordialement,
+Système de Gestion des Achats"""
+        
+        title = f"Approuvée: {doc_type} {doc_ref}"
         message = (
             f"La demande a été entièrement approuvée.\n\n"
             f"Référence: {doc_ref}\n"
             f"Titre: {document.title}\n"
             f"Montant Total: {document.get_total_amount():.2f}"
         )
-        
-        email_body = f"""Bonjour,
-
-{message}
-
-Toutes les étapes d'approbation ont été complétées avec succès.
-
-Cordialement,
-Système de Gestion des Achats"""
         
         # Collect recipients
         recipients = [document.creator]
@@ -284,7 +352,7 @@ Système de Gestion des Achats"""
         if emails:
             NotificationService.send_email_to_many(
                 emails=emails,
-                subject=f"[Approuvée] {doc_type} {doc_ref}",
+                subject=email_subject,
                 body=email_body
             )
         
@@ -296,8 +364,47 @@ Système de Gestion des Achats"""
         doc_type = document.__class__.__name__
         doc_ref = getattr(document, 'reference', 'N/A')
         
-        title = f"Rejetée: {doc_type} {doc_ref}"
+        # Determine document type for template lookup
+        document_type = 'purchase_request' if doc_type == 'PurchaseRequest' else 'purchase_order'
         
+        # Try to get template
+        template = NotificationTemplate.get_active_template(document_type, 'rejection')
+        
+        # Prepare context for template
+        context = {
+            'document_reference': doc_ref,
+            'order_number': getattr(document, 'order_number', ''),
+            'document_title': document.title,
+            'creator_name': document.creator.get_full_name(),
+            'creator_email': document.creator.email,
+            'rejector_name': approver.get_full_name(),
+            'rejection_reason': reason,
+            'document_url': f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/purchase-requests/{document.id}" if document_type == 'purchase_request' else f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/purchase-orders/{document.id}",
+        }
+        
+        # Use template if available, otherwise use default
+        if template:
+            rendered = template.render(context)
+            email_subject = rendered['subject']
+            email_body = rendered['body']
+        else:
+            # Fallback to default
+            email_subject = f"[Rejetée] {doc_type} {doc_ref}"
+            email_body = f"""Bonjour {document.creator.get_full_name()},
+
+Votre {doc_type} a été rejetée:
+
+Référence: {doc_ref}
+Titre: {document.title}
+Rejetée par: {approver.get_full_name()}
+Raison: {reason}
+
+Vous pouvez modifier et soumettre à nouveau votre demande.
+
+Cordialement,
+Système de Gestion des Achats"""
+        
+        title = f"Rejetée: {doc_type} {doc_ref}"
         message = (
             f"La demande a été rejetée.\n\n"
             f"Référence: {doc_ref}\n"
@@ -305,21 +412,12 @@ Système de Gestion des Achats"""
             f"Raison: {reason}"
         )
         
-        email_body = f"""Bonjour,
-
-{message}
-
-Vous pouvez modifier et soumettre à nouveau votre demande.
-
-Cordialement,
-Système de Gestion des Achats"""
-        
         # Notify creator
         result = NotificationService.notify_and_email(
             user=document.creator,
             title=title,
             message=message,
-            subject=f"[Rejetée] {doc_type} {doc_ref}",
+            subject=email_subject,
             body=email_body,
             related_object=document
         )
@@ -331,7 +429,7 @@ Système de Gestion des Achats"""
                     user=document.department.manager,
                     title=title,
                     message=message,
-                    subject=f"[Rejetée] {doc_type} {doc_ref}",
+                    subject=email_subject,
                     body=email_body,
                     related_object=document
                 )

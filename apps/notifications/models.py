@@ -136,3 +136,153 @@ class EmailLog(models.Model):
         return f"{self.subject} - {self.to_email}"
 
 
+class NotificationTemplate(models.Model):
+    """Email notification templates for different document types and notification types"""
+    
+    DOCUMENT_TYPE_CHOICES = [
+        ('purchase_request', _('Demande d\'Achat')),
+        ('purchase_order', _('Bon de Commande')),
+    ]
+    
+    NOTIFICATION_TYPE_CHOICES = [
+        ('approval_request', _('Demande d\'Approbation')),
+        ('approval_complete', _('Approbation Complète')),
+        ('rejection', _('Rejet')),
+    ]
+    
+    name = models.CharField(
+        max_length=200,
+        verbose_name=_("Nom du template"),
+        help_text=_("Nom descriptif du template")
+    )
+    
+    document_type = models.CharField(
+        max_length=50,
+        choices=DOCUMENT_TYPE_CHOICES,
+        verbose_name=_("Type de document")
+    )
+    
+    notification_type = models.CharField(
+        max_length=50,
+        choices=NOTIFICATION_TYPE_CHOICES,
+        verbose_name=_("Type de notification")
+    )
+    
+    subject = models.CharField(
+        max_length=500,
+        verbose_name=_("Sujet"),
+        help_text=_("Sujet de l'email. Utilisez {{variable}} pour les variables dynamiques.")
+    )
+    
+    body = models.TextField(
+        verbose_name=_("Corps du message"),
+        help_text=_("Corps de l'email. Utilisez {{variable}} pour les variables dynamiques.")
+    )
+    
+    active = models.BooleanField(
+        default=True,
+        verbose_name=_("Actif"),
+        help_text=_("Seul le template actif sera utilisé pour ce type de document et notification")
+    )
+    
+    description = models.TextField(
+        blank=True,
+        null=True,
+        verbose_name=_("Description"),
+        help_text=_("Description du template et des variables disponibles")
+    )
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_notification_templates',
+        verbose_name=_("Créé par")
+    )
+    
+    class Meta:
+        verbose_name = _("Template de notification")
+        verbose_name_plural = _("Templates de notification")
+        ordering = ['document_type', 'notification_type', 'name']
+        indexes = [
+            models.Index(fields=['document_type', 'notification_type', 'active']),
+        ]
+    
+    def __str__(self):
+        return f"{self.name} ({self.get_document_type_display()} - {self.get_notification_type_display()})"
+    
+    def clean(self):
+        """Ensure only one active template per document_type and notification_type"""
+        from django.core.exceptions import ValidationError
+        
+        if self.active:
+            # Check if there's another active template for the same document_type and notification_type
+            existing = NotificationTemplate.objects.filter(
+                document_type=self.document_type,
+                notification_type=self.notification_type,
+                active=True
+            ).exclude(pk=self.pk if self.pk else None)
+            
+            if existing.exists():
+                raise ValidationError(
+                    _("Un template actif existe déjà pour ce type de document et ce type de notification. "
+                      "Désactivez d'abord le template existant.")
+                )
+    
+    def save(self, *args, **kwargs):
+        """Override save to call clean"""
+        self.full_clean()
+        super().save(*args, **kwargs)
+    
+    @classmethod
+    def get_active_template(cls, document_type, notification_type):
+        """Get the active template for a document type and notification type"""
+        try:
+            return cls.objects.get(
+                document_type=document_type,
+                notification_type=notification_type,
+                active=True
+            )
+        except cls.DoesNotExist:
+            return None
+    
+    def render(self, context):
+        """Render the template with the given context using simple string substitution"""
+        import re
+        
+        def render_template(template_string, ctx):
+            """Render a template string by replacing {{variable}} with values from context"""
+            if not template_string:
+                return ''
+            
+            result = template_string
+            # Replace all {{variable}} patterns with their values
+            # Pattern matches {{variable_name}} where variable_name can contain letters, numbers, and underscores
+            pattern = r'\{\{(\w+)\}\}'
+            
+            def replace_match(match):
+                var_name = match.group(1)
+                value = ctx.get(var_name, '')
+                # Convert to string and handle None
+                return str(value) if value is not None else ''
+            
+            result = re.sub(pattern, replace_match, result)
+            return result
+        
+        # Ensure all context values are strings or handle None
+        safe_context = {}
+        for key, value in context.items():
+            safe_context[key] = value if value is not None else ''
+        
+        rendered_subject = render_template(self.subject, safe_context)
+        rendered_body = render_template(self.body, safe_context)
+        
+        return {
+            'subject': rendered_subject,
+            'body': rendered_body
+        }
+
+

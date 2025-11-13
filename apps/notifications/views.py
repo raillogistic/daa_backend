@@ -98,3 +98,79 @@ class EmailLogViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(to_email=self.request.user.email)
         return queryset
 
+
+class NotificationTemplateViewSet(viewsets.ModelViewSet):
+    """
+    API endpoint for NotificationTemplate model
+    """
+    queryset = NotificationTemplate.objects.all()
+    serializer_class = NotificationTemplateSerializer
+    permission_classes = [IsAuthenticated]
+    filterset_class = NotificationTemplateFilter
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    search_fields = ['name', 'subject', 'body', 'description']
+    ordering_fields = ['id', 'name', 'document_type', 'notification_type', 'active', 'created_at']
+    ordering = ['-id']
+    
+    def get_queryset(self):
+        """Filter templates - only staff can manage templates"""
+        queryset = NotificationTemplate.objects.all()
+        
+        # Only staff can manage templates
+        if not self.request.user.is_staff:
+            queryset = queryset.none()
+        
+        # Optimize queries if expanding related fields
+        if is_expanded(self.request, 'created_by'):
+            queryset = queryset.select_related('created_by')
+        
+        return queryset
+    
+    def get_serializer_context(self):
+        """Add request to serializer context"""
+        context = super().get_serializer_context()
+        context['request'] = self.request
+        return context
+    
+    @action(detail=False, methods=['get'], permission_classes=[IsAuthenticated])
+    def available_variables(self, request):
+        """Get list of available variables for templates"""
+        variables = {
+            'purchase_request': {
+                'approval_request': [
+                    '{{approver_name}}', '{{approver_email}}', '{{document_reference}}',
+                    '{{document_title}}', '{{creator_name}}', '{{creator_email}}',
+                    '{{department_name}}', '{{supplier_name}}', '{{step_name}}',
+                    '{{document_url}}'
+                ],
+                'approval_complete': [
+                    '{{document_reference}}', '{{document_title}}', '{{creator_name}}',
+                    '{{creator_email}}', '{{department_name}}', '{{supplier_name}}',
+                    '{{document_url}}'
+                ],
+                'rejection': [
+                    '{{document_reference}}', '{{document_title}}', '{{creator_name}}',
+                    '{{creator_email}}', '{{rejector_name}}', '{{rejection_reason}}',
+                    '{{document_url}}'
+                ]
+            },
+            'purchase_order': {
+                'approval_request': [
+                    '{{approver_name}}', '{{approver_email}}', '{{document_reference}}',
+                    '{{order_number}}', '{{document_title}}', '{{creator_name}}',
+                    '{{creator_email}}', '{{department_name}}', '{{supplier_name}}',
+                    '{{step_name}}', '{{document_url}}'
+                ],
+                'approval_complete': [
+                    '{{document_reference}}', '{{order_number}}', '{{document_title}}',
+                    '{{creator_name}}', '{{creator_email}}', '{{department_name}}',
+                    '{{supplier_name}}', '{{document_url}}'
+                ],
+                'rejection': [
+                    '{{document_reference}}', '{{order_number}}', '{{document_title}}',
+                    '{{creator_name}}', '{{creator_email}}', '{{rejector_name}}',
+                    '{{rejection_reason}}', '{{document_url}}'
+                ]
+            }
+        }
+        return Response(variables)

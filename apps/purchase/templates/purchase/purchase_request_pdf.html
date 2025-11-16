@@ -508,11 +508,11 @@
 
         {% if signatures %}
         <div style="margin-top: 40px; page-break-inside: avoid;">
-            <div style="display: flex; justify-content: space-around; align-items: flex-start; width: 100%;">
+            <div style="display: flex; justify-content: space-around; align-items: stretch; width: 100%; min-height: 120px;">
                 {% for signature in signatures %}
-                    <div style="text-align: center; flex: 1; padding-top: 0px; {% if not forloop.last %}border-right: 1px dashed #000; padding-right: 10px;{% endif %}">
-                    <div style="margin-bottom: 100px; padding-top: 5px; min-width: 150px;">
-                        <div style="font-weight: 400; margin-top: 5px;font-size: 8pt;">{{ signature.label }}</div>
+                    <div style="text-align: center; flex: 1; padding-top: 0px; display: flex; flex-direction: column; {% if not forloop.last %}border-right: 0.5px dashed rgba(0, 0, 0, 1); padding-right: 10px; margin-right: 0px;{% endif %} {% if not forloop.first %}padding-left: 10px; margin-left: 0px;{% endif %}">
+                    <div style="flex: 1; padding-top: 5px; padding-bottom: 100px; min-width: 150px; display: flex; flex-direction: column; justify-content: flex-start;">
+                        <div style="font-weight: 400; font-size: 8pt; text-align: center;">{{ signature.label }}</div>
                     </div>
                 </div>
                 {% endfor %}

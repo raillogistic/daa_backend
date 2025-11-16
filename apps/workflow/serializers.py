@@ -57,3 +57,16 @@ class ApprovalHistorySerializer(ModelPropertiesMixin):
         }
 
 
+class InterimSerializer(ModelPropertiesMixin):
+    class Meta:
+        model = Interim
+        fields = '__all__'
+        properties = []
+        
+        expandable_fields = {
+            'department': ('apps.core.serializers.DepartmentSerializer', {'many': False}),
+            'acting_user': ('apps.authentication.serializers.UserSerializer', {'many': False}),
+            'created_by': ('apps.authentication.serializers.UserSerializer', {'many': False}),
+        }
+
+

@@ -5,7 +5,8 @@ Generated on: 2025-11-02 11:14:28
 
 from .serializers import * 
 from .models import * 
-from .filters import * 
+from .filters import *
+from rest_framework.request import Request
 from rest_framework.permissions import IsAuthenticated
 from rest_framework import viewsets, status
 from django_filters.rest_framework import DjangoFilterBackend
@@ -90,6 +91,8 @@ class WorkflowStepViewSet(viewsets.ModelViewSet):
         if is_expanded(self.request, 'approver'):
             queryset = queryset.select_related('approver') 
 
+        if is_expanded(self.request, 'department'):
+            queryset = queryset.select_related('department') 
 
         return queryset
     
@@ -167,6 +170,7 @@ class WorkflowStepViewSet(viewsets.ModelViewSet):
                 'error': f'Erreur lors de l\'échange des séquences: {str(e)}',
                 'status': 'error'
             }, status=status.HTTP_400_BAD_REQUEST)
+
 
 
 
@@ -293,6 +297,35 @@ class ApprovalHistoryViewSet(viewsets.ModelViewSet):
         if is_expanded(self.request, 'approver'):
             queryset = queryset.select_related('approver') 
 
+        if is_expanded(self.request, 'department'):
+            queryset = queryset.select_related('department') 
 
         return queryset
 
+
+class InterimViewSet(viewsets.ModelViewSet):
+    """
+    API endpoint for Interim model
+    """
+    queryset = Interim.objects.all()
+    serializer_class = InterimSerializer
+    permission_classes = [IsAuthenticated]
+    filterset_class = InterimFilter
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    search_fields = ['notes']
+    ordering_fields = ['id', 'start_date', 'end_date', 'department']
+    ordering = ['-start_date', 'department']
+    
+    def get_queryset(self):
+        queryset = Interim.objects.all()
+        if is_expanded(self.request, 'department'):
+            queryset = queryset.select_related('department')
+        if is_expanded(self.request, 'acting_user'):
+            queryset = queryset.select_related('acting_user')
+        if is_expanded(self.request, 'created_by'):
+            queryset = queryset.select_related('created_by')
+        return queryset
+    
+    def perform_create(self, serializer):
+        """Set created_by to current user"""
+        serializer.save(created_by=self.request.user)

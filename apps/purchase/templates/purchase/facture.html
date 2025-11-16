@@ -1,0 +1,447 @@
+{% load static %} {% load humanize %} {% load custom_tags %} {% load qr_code %}
+<html>
+  <head>
+    <style type="text/css">
+      @page {
+        margin-bottom: 1.6cm;
+        size: A4;
+
+        @bottom-center {
+          content: "Tel: 0770 27 73 79 / Fax: 023 873 937 / Email: commerciale@rail-logistic.dz / site www.rail-logistic.dz";
+          white-space: pre;
+          font-size: 11px;
+        }
+
+        @bottom-left {
+          content: " PAGE " counter(page) " / " counter(pages);
+        }
+      }
+
+      .title {
+        color: #1e5799;
+        font-weight: bold;
+      }
+
+      .footer {
+        text-align: center;
+      }
+
+      .result th {
+        padding-left: 5px;
+        border-bottom: 1px solid black;
+        white-space: nowrap;
+      }
+      .result td {
+        font-weight: bold;
+        border-bottom: 1px solid black;
+        white-space: nowrap;
+      }
+      .content-table {
+        /* background-color: red; */
+        border: 1px solid black;
+        border-radius: 10px;
+        /* background-color: red; */
+      }
+      .content-table tr:nth-child(even) {
+        /* background-color: rgba(0, 0, 0, 0.1); */
+      }
+      .content-table tr {
+        border-bottom: 1px solid black;
+      }
+      .content-table th {
+        padding: 10px 0px;
+        background-color: rgba(0, 0, 0, 0.1);
+        /* padding-left: 5px; */
+        text-align: left;
+        font-weight: bold;
+        line-height: 15px;
+        padding-top: 3px;
+        border: 1px solid rgba(80, 80, 80, 1);
+        border-left: 1px solid rgba(80, 80, 80, 1);
+        font-size: 12px;
+      }
+
+      .content-table td {
+        text-align: left;
+        line-height: 15px;
+        padding-top: 4px;
+        padding-bottom: 2px;
+        border: 0px;
+        border-right: 1px solid rgba(80, 80, 80, 1);
+        border-left: 1px solid rgba(80, 80, 80, 1);
+        padding: 3px 5px;
+      }
+      .content-table td .first,
+      .content-table th .first {
+        /* border-right: 1px solid black; */
+        width: 100%;
+        text-align: center;
+        padding-left: 0;
+      }
+
+      .paiement-td {
+        line-height: 10px;
+      }
+      .avoid-split {
+        -pdf-keep-with-next: true;
+      }
+      tr {
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+
+      .center {
+        text-align: center;
+      }
+      @font-face {
+        font-family: Balooma;
+        src: url(staticfiles/fonts/BalooTamma2-VariableFont_wght.ttf);
+      }
+      @font-face {
+        font-family: Roboto;
+        src: url(staticfiles/fonts/Roboto-Medium.ttf);
+      }
+
+      * {
+        font-family: "Balooma";
+      }
+      html,
+      body {
+        font-size: 12px;
+        margin: 0;
+        padding: 0;
+      }
+
+      .info {
+        width: 100%;
+        display: flex;
+        flex-direction: row;
+        justify-content: space-between;
+        padding-top: 0.2cm;
+      }
+      .client {
+        width: 40%;
+        margin: 0px 1px;
+        height: fit-content;
+        line-height: 16px;
+        /* border:1px solid black; */
+        /* border-radius:5px; */
+        font-size: 13px;
+        padding: 5px 0px;
+      }
+      .paiements td {
+        border-bottom: black 1px black;
+        text-align: center;
+        font-size: 11px;
+      }
+      .paiements th {
+        text-align: center;
+        border-bottom: black 1px black;
+        font-size: 11px;
+        background-color: rgba(0, 0, 0, 0.1);
+      }
+      .qr-code {
+        position: fixed;
+        bottom: 0px; /* Adjust to avoid overlapping with the contact text */
+        right: 0px;
+        transform: translateY(1.3cm) translateX(0.2cm);
+      }
+    </style>
+  </head>
+  <body class="body" style="">
+    <div class="info">
+      <div class="client" style="line-height: 20px">
+        {%if data.dossier%}
+        <div><strong>N° Dossier: </strong> {{data|get:"dossier"}}</div>
+        {%endif %} {%if data.bc%}
+        <div><strong>N° Bon de commande: </strong> {{data|get:"bc"}}</div>
+        {%endif %} {% for f in data.top_values.all%} {% if f.value %}
+        <div>
+          <strong>{{ f.title }} </strong>
+          {% if f.value %} : {% endif%} {{ f|get:"value" }}
+        </div>
+        {%endif%} {% endfor %} {% if data.reglement%}
+        <div>
+          <strong>Mode de paiement: </strong>
+          {{data|get:"reglement.designation"}}
+        </div>
+        {%endif%}
+      </div>
+      <div class="client" style="margin-right: 10px">
+        {% include "shrd/entreprise.html" %}
+      </div>
+    </div>
+    <br />
+
+    <strong>{{data.top}} <br /></strong>
+    {%if data.debours.count > 0 and data.items.count > 0 %}
+    <strong>Préstations</strong>
+    {%endif%} {% if data.items.count > 0%}
+    <table
+      repeat="1"
+      class="table content-table"
+      style="width: 100%; border-collapse: collapse; margin-bottom: 10px"
+    >
+      <thead>
+        <tr>
+          <th style="width: 30px; text-align: center; padding: 4px 5px">N°</th>
+          {% for c in data.columns %}
+          <th style="width:{{c.3}}; font-size: 12px; padding: 4px 5px">
+            <div>{{c.1}}</div>
+          </th>
+          {%endfor%}
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in data.items.all %}
+        <tr>
+          <td>
+            <div style="border-right: 1px sold black" class="first">
+              <strong>{{forloop.counter}}</strong>
+            </div>
+          </td>
+          {%for value in item.values%}
+          <td class="value" style="">{{ value }}</td>
+          {%endfor%}
+        </tr>
+        {% endfor %}
+        <!-- end table -->
+      </tbody>
+    </table>
+
+    {% endif%} {%if data.debours.count > 0 %}
+    <strong>Debours</strong>
+    <table
+      repeat="1"
+      class="table content-table"
+      style="margin-bottom: 20px; width: 100%; border-collapse: collapse"
+    >
+      <thead>
+        <tr>
+          <th style="width: 30px; text-align: center; padding: 4px 5px">N°</th>
+          {% comment %}
+          <th style="font-size: 12px; padding: 4px 5px">Référence</th>
+          {% endcomment %}
+
+          <th style="width:{{c.3}}; font-size: 12px; padding: 4px 5px">
+            Désignation
+          </th>
+          <th style="font-size: 12px; padding: 4px 5px">Quantité</th>
+
+          <th style="width:{{c.3}}; font-size: 12px; padding: 4px 5px">
+            Prix U
+          </th>
+          <th style="width:{{c.3}}; font-size: 12px; padding: 4px 5px">
+            TOTAL
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {%for d in data.debours.all%}
+        <tr>
+          <td>
+            <div style="border-right: 1px sold black" class="first">
+              <strong>{{forloop.counter}}</strong>
+            </div>
+          </td>
+          {% comment %}
+          <td class="value" style="width: 3.5cm">{{d|get:"reference" }}</td>
+          {% endcomment %}
+          <td class="value" style="">{{d|get:"designation" }}</td>
+          <td class="value" style="width: 1.2cm">{{d.quantity}}</td>
+          <td class="value" style="width: 2cm">{{d.price_u|floatformat:2 }}</td>
+          <td class="value" style="width: 2cm">{{d.price|floatformat:2 }}</td>
+        </tr>
+        {%endfor%}
+
+        <!-- end table -->
+      </tbody>
+    </table>
+    {%endif%}
+
+    <table
+      class="table result avoid-split"
+      style="
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 30px;
+        border-width: 0px;
+      "
+    >
+      <tbody>
+        <tr style="">
+          {% if data.timbre or data.total_debours or data.retenue_after_ht %}
+          <td style="text-align: left; width: 50%" rowspan="8" colspan="4">
+            {% else %}
+          </td>
+          <td
+            style="text-align: left; white-space: wrap"
+            rowspan="6"
+            colspan="4"
+          >
+            {% endif %}
+            <div
+              style="
+                margin-top: 30px;
+                padding-right: 10px;
+                line-height: 1.4;
+                font-size: 12px;
+                white-space: normal;
+              "
+            >
+              <b>Arrêté la présente {{data|get:"doc_type"}} à la somme de :</b>
+              <br />
+              <div style="font-weight: normal; white-space: normal">
+                {{ data.arrete|upper }}
+              </div>
+              <br />
+            </div>
+          </td>
+
+          {% if data.remise %}
+          <th style="text-align: left; margin-left: 10px">SOUS-TOTAL HT</th>
+          <td style="text-align: right" colspan="2">
+            {{ data.sous_total_ht | floatformat:2 }} DA
+          </td>
+          {% endif %}
+        </tr>
+        {% if data.remise > 0 %}
+        <tr style="">
+          <th style="text-align: left; margin-left: 10px">
+            Remise {%if data.remise > 0%}{{data.remise}} %{%endif%}
+          </th>
+          <td style="text-align: right" colspan="2">
+            {{ data.total_remise | floatformat:2 }} DA
+          </td>
+        </tr>
+        {% endif %}
+        <tr style="">
+          <th style="text-align: left; margin-left: 10px">TOTAL HT</th>
+          <td style="text-align: right" colspan="2">
+            {{ data.ht | floatformat:2 }} DA
+          </td>
+        </tr>
+        {% if data.retenue_after_ht %}
+        <tr style="border-bottom: 0px solid black">
+          <th style="text-align: left; margin-left: 10px">
+            RETENUE HT ({%if data.retenu_ht_percentage %} {%endif%}
+            {{data.retenu_ht_percentage}}%)
+          </th>
+          <td style="text-align: right" colspan="2">
+            {{ data.retenue_after_ht | floatformat:2 }} DA
+          </td>
+        </tr>
+        {% endif %}
+        <tr style="">
+          <th style="text-align: left; margin-left: 10px">TOTAL TVA</th>
+          <td style="text-align: right" colspan="2">
+            {{ data.total_tva | floatformat:2 }} DA
+          </td>
+        </tr>
+        {% if data.timbre or data.total_debours or data.retenue_after_ttc %}
+        <tr style="">
+          <th style="text-align: left; margin-left: 10px">TTC</th>
+          <td style="text-align: right" colspan="2">
+            {{ data.ttc | floatformat:2 }} DA
+          </td>
+        </tr>
+        {% endif %} {% if data.total_debours > 0 %}
+        <tr style="">
+          <th style="text-align: left; margin-left: 10px">Debours</th>
+          <td style="text-align: right" colspan="2">
+            {{ data.total_debours | floatformat:2 }} DA
+          </td>
+        </tr>
+        {% endif %} {%if data.timbre%}
+        <tr style="">
+          <th style="text-align: left; margin-left: 10px">Timbre</th>
+          <td style="text-align: right" colspan="2">
+            {{ data.timbre | floatformat:2 }} DA
+          </td>
+        </tr>
+        {%endif%} {% if data.retenue_after_ttc %}
+        <tr style="border-bottom: 0px solid black">
+          <th style="text-align: left; margin-left: 10px">
+            RETENUE TTC ({%if data.retenu_ttc_percentage %} {%endif%}
+            {{data.retenu_ttc_percentage}}%)
+          </th>
+          <td style="text-align: right" colspan="2">
+            {{ data.retenue_after_ttc | floatformat:2 }} DA
+          </td>
+        </tr>
+        {% endif %}
+        <tr style="border-bottom: 0px solid black">
+          <th style="text-align: left; margin-left: 10px">NET A PAYER</th>
+          <td style="text-align: right" colspan="2">
+            {{ data.net | floatformat:2 }} DA
+          </td>
+        </tr>
+      </tbody>
+    </table>
+
+    {% if data.paiements.count > 0 and data.show_paiement %}
+    <div>
+      {% comment %}
+      <hr
+        style="
+          background-color: transparent;
+          border: 0px solid black;
+          border-bottom: 1px black solid;
+          line-height: 0;
+        "
+      />
+      {% endcomment %}
+      <table
+        class="table paiements"
+        style="width: 100%; border-collapse: collapse"
+      >
+        <thead style="">
+          <th style="">Date</th>
+          <th style="">Mode</th>
+          <th style="">Banque</th>
+          <th style="">Rérérence</th>
+          <th style="">Montant</th>
+        </thead>
+        <tbody>
+          {% for d in data.paiements.all%}
+          <tr>
+            <td style="">{{d.transaction.date}}</td>
+            <td style="">{{d.transaction.mode}}</td>
+            <td style="">{{d.transaction.banque}}</td>
+            <td style="">{{d.transaction.reference}}</td>
+            <td style="">{{d.montant}} DA</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <br />
+    </div>
+
+    {% endif%} {% if data.signed%}
+    <br />
+    <div style="display: flex; justify-content: flex-end">
+      <img
+        src="media/{{data.owner.profile.cachet}}"
+        style="width: 6cm; height: 3cm"
+      />
+    </div>
+    {% endif %} {% if data.contestation %}
+
+    <div style="line-height: 15px; margin-top: 8px; text-align: justify">
+      <strong>
+        Toute contestation doit être adressée dans un délai de
+        {{data.contestation}} jours à compter de la réception de la facture.
+        Au-delà de ce délai, la facture sera réputée définitivement acceptée.
+        Pour toute réclamation, veuillez contacter reclamation@rail-logistic.dz
+      </strong>
+    </div>
+    {%endif%} {% if data.bottom %}
+
+    <br />
+    <strong>{{data.bottom}}</strong>
+    <br />
+
+    {% endif %}
+    <div class="qr-code">{% qr_from_data data.qr_data size=5 %}</div>
+  </body>
+</html>

@@ -27,6 +27,262 @@ from decimal import Decimal
 import logging
 import datetime
 from django.contrib.contenttypes.models import ContentType
+try:
+    from weasyprint import CSS
+    CSS_AVAILABLE = True
+except ImportError:
+    CSS_AVAILABLE = False
+    CSS = None
+from src.settings import BASE_DIR
+from django.http import HttpResponse
+import platform
+import tempfile
+
+can_delete = False if platform.system() == "Windows" else True
+
+
+def write_doc(results, response):
+    delete = False if platform.system() == "Windows" else True
+    with tempfile.NamedTemporaryFile(delete=delete) as output:
+        # for result in ress:
+        output.write(results)
+        output.flush()
+        output = open(output.name, "+br")
+        response.write(output.read())
+    return response
+
+
+class PdfGenerator:
+    """
+    Generate a PDF out of a rendered template, with the possibility to integrate nicely
+    a header and a footer if provided.
+
+    Notes:
+    ------
+    - When Weasyprint renders an html into a PDF, it goes though several intermediate steps.
+      Here, in this class, we deal mostly with a box representation: 1 `Document` have 1 `Page`
+      or more, each `Page` 1 `Box` or more. Each box can contain other box. Hence the recursive
+      method `get_element` for example.
+      For more, see:
+      https://weasyprint.readthedocs.io/en/stable/hacking.html#dive-into-the-source
+      https://weasyprint.readthedocs.io/en/stable/hacking.html#formatting-structure
+    - Warning: the logic of this class relies heavily on the internal Weasyprint API. This
+      snippet was written at the time of the release 47, it might break in the future.
+    - This generator draws its inspiration and, also a bit of its implementation, from this
+      discussion in the library github issues: https://github.com/Kozea/WeasyPrint/issues/92
+    """
+
+    OVERLAY_LAYOUT = "@page {size: A4 portrait;padding:0; margin:0;}"
+
+    def __init__(
+        self,
+        main_html,
+        header_html=None,
+        footer_html=None,
+        base_url=None,
+        side_margin=0,
+        extra_vertical_margin=40,
+        annex=None,
+    ):
+        """
+        Parameters
+        ----------
+        main_html: str
+            An HTML file (most of the time a template rendered into a string) which represents
+            the core of the PDF to generate.
+        header_html: str
+            An optional header html.
+        footer_html: str
+            An optional footer html.
+        base_url: str
+            An absolute url to the page which serves as a reference to Weasyprint to fetch assets,
+            required to get our media.
+        side_margin: int, interpreted in cm, by default 2cm
+            The margin to apply on the core of the rendered PDF (i.e. main_html).
+        extra_vertical_margin: int, interpreted in pixel, by default 30 pixels
+            An extra margin to apply between the main content and header and the footer.
+            The goal is to avoid having the content of `main_html` touching the header or the
+            footer.
+        """
+        self.main_html = main_html
+        self.header_html = header_html
+        self.footer_html = footer_html
+        self.base_url = base_url
+        self.side_margin = side_margin
+        self.extra_vertical_margin = extra_vertical_margin
+        self.annex = annex
+
+    def _compute_overlay_element(self, element: str):
+        html = HTML(
+            string=getattr(self, f"{element}_html"),
+            base_url=self.base_url,
+        )
+
+        element_doc = html.render(stylesheets=[CSS(string=self.OVERLAY_LAYOUT)] if CSS_AVAILABLE and CSS else [])
+        element_page = element_doc.pages[0]
+        element_body = PdfGenerator.get_element(
+            element_page._page_box.all_children(), "body"
+        )
+        element_body = element_body.copy_with_children(element_body.all_children())
+        element_html = PdfGenerator.get_element(
+            element_page._page_box.all_children(), element
+        )
+
+        if element == "header":
+            element_height = getattr(element_html, "height")
+        if element == "footer":
+            print("xxxxxxxxxxxxxxxx")
+            element_height = element_page.height - element_html.position_y
+        return element_body, element_height
+
+    def _apply_overlay_on_main(self, main_doc, header_body=None, footer_body=None):
+        for page in main_doc.pages:
+            page_body = PdfGenerator.get_element(page._page_box.all_children(), "body")
+
+            if header_body:
+                page_body.children += header_body.all_children()
+            if footer_body:
+                page_body.children += footer_body.all_children()
+
+    @classmethod
+    def join_pages(self, documents):
+        all_pages = [page for document in documents for page in document.pages]
+        return documents[0].copy(all_pages).write_pdf()
+
+    def render_page(
+        self,
+    ):
+        if self.header_html:
+            header_body, header_height = self._compute_overlay_element("header")
+        else:
+            header_body, header_height = None, 0
+        if self.footer_html:
+            footer_body, footer_height = self._compute_overlay_element("footer")
+        else:
+            footer_body, footer_height = None, 0
+
+        margins = "{header_size}px {side_margin} {footer_size}px {side_margin}".format(
+            header_size=header_height + self.extra_vertical_margin,
+            footer_size=footer_height + self.extra_vertical_margin,
+            side_margin="1cm",
+        )
+        content_print_layout = "@page {size: A4 portrait; margin: %s;}" % margins
+
+        html = HTML(
+            string=self.main_html,
+            base_url=self.base_url,
+        )
+
+        main_doc = html.render(stylesheets=[CSS(string=content_print_layout)] if CSS_AVAILABLE and CSS else [])
+
+        if self.header_html or self.footer_html:
+            self._apply_overlay_on_main(main_doc, header_body, footer_body)
+
+        return main_doc
+
+    def render_pdf(self, annex_doc, no_margin=False):
+        """
+        Returns
+        -------
+        pdf: a bytes sequence
+            The rendered PDF.
+        """
+        if self.header_html:
+            header_body, header_height = self._compute_overlay_element("header")
+        else:
+            header_body, header_height = None, 0
+        if self.footer_html:
+            footer_body, footer_height = self._compute_overlay_element("footer")
+        else:
+            footer_body, footer_height = None, 0
+
+        margins = "{header_size}px {side_margin} {footer_size}px {side_margin}".format(
+            header_size=header_height + self.extra_vertical_margin,
+            footer_size=footer_height + self.extra_vertical_margin,
+            side_margin="1cm",
+        )
+        if no_margin:
+            content_print_layout = "@page {size: A4 portrait; margin: 0px;}"
+        else:
+            content_print_layout = "@page {size: A4 portrait; margin: %s;}" % margins
+
+        html = HTML(
+            string=self.main_html,
+            base_url=self.base_url,
+        )
+
+        main_doc = html.render(stylesheets=[CSS(string=content_print_layout)] if CSS_AVAILABLE and CSS else [])
+
+        if self.header_html or self.footer_html:
+            self._apply_overlay_on_main(main_doc, header_body, footer_body)
+
+        documents = [
+            main_doc,
+        ]
+        documents.extend(annex_doc)
+        all_pages = [page for document in documents for page in document.pages]
+        pdf = documents[0].copy(all_pages).write_pdf()
+        # pdf = main_doc.write_pdf()
+
+        return pdf
+
+    @staticmethod
+    def get_element(boxes, element):
+        """
+        Given a set of boxes representing the elements of a PDF page in a DOM-like way, find the
+        box which is named `element`.
+
+        Look at the notes of the class for more details on Weasyprint insides.
+        """
+        for box in boxes:
+            if box.element_tag == element:
+                return box
+            return PdfGenerator.get_element(box.all_children(), element)
+
+def generate_pdf(
+    request,
+    context,
+    header=None,
+    main=None,
+    filename="exported_file",
+    no_margin=False,
+):
+    
+    if header:
+        header = render_to_string(header, context)
+    
+    main = render_to_string(
+        main,
+        {"context": context, },
+    )
+
+    annexes = []
+
+    generator = PdfGenerator(
+        main_html=main,
+        header_html=header if header else None,
+        base_url=os.path.join(BASE_DIR, "build"),
+    )
+
+    result = generator.render_pdf(
+        annexes,
+    )
+    response = HttpResponse(content_type="application/pdf;")
+
+    content = f"inline; filename={filename}.pdf"
+    download = request.GET.get("download")
+    if download:
+        content = f"attachment; filename='{filename}.pdf'"
+    response["Content-Disposition"] = content
+    response["Content-Transfer-Encoding"] = "binary"
+
+    # with tempfile.NamedTemporaryFile(delete=True) as output:
+    #     output.write(result)
+    #     output.flush()
+    #     output = open(output.name, 'br')
+    #     response.write(output.read())
+    return write_doc(result, response)
+
 
 
 logger = logging.getLogger(__name__)

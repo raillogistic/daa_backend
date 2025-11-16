@@ -282,5 +282,5 @@ EMAIL_HOST = 'mail.rail-logistic.dz'            # cPanel SMTP server
 EMAIL_PORT = 465                                # SSL port
 EMAIL_USE_SSL = True                            # Use SSL for secure connection
 EMAIL_HOST_USER = 'notification@rail-logistic.dz'
-EMAIL_HOST_PASSWORD = os.environ.get('it-2017***')  # Use env var for security
+EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', 'it-2017***')  # Use env var for security
 DEFAULT_FROM_EMAIL = 'notification@rail-logistic.dz'

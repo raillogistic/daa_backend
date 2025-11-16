@@ -17,7 +17,7 @@ class CompanySettingsAdmin(admin.ModelAdmin):
             'fields': ('company_name', 'secondary_name', 'logo')
         }),
         ('Contact Information', {
-            'fields': ('phone', 'email', 'website', 'address')
+            'fields': ('phone','fax', 'email', 'website', 'address')
         }),
         ('Bank Details', {
             'fields': ('bank_name', 'bank_account', 'rib')

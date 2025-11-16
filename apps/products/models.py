@@ -198,7 +198,6 @@ class CategoryDocument(models.Model):
     def __str__(self):
         return f"{self.category.name} - {self.document_type.name}"
 
-
 class CategorySpendingLimit(models.Model):
     """Multiple spending limit thresholds for a category, each with specific required documents"""
     category = models.ForeignKey(
@@ -238,7 +237,6 @@ class CategorySpendingLimit(models.Model):
     def __str__(self):
         return f"{self.category.name} - {self.amount_threshold:,.2f} DA"
 
-
 class CategorySpendingLimitDocument(models.Model):
     """Link between spending limit thresholds and required documents"""
     spending_limit = models.ForeignKey(
@@ -265,3 +263,90 @@ class CategorySpendingLimitDocument(models.Model):
 
     def __str__(self):
         return f"{self.spending_limit} - {self.document_type.name}"
+
+
+class DocumentSignatureTemplate(models.Model):
+    """Template for document signatures - one active template per document type"""
+    DOCUMENT_TYPE_CHOICES = [
+        ('purchase_request', _('Demande d\'Achat')),
+        ('purchase_order', _('Bon de Commande')),
+    ]
+    
+    document_type = models.CharField(
+        max_length=50,
+        choices=DOCUMENT_TYPE_CHOICES,
+        verbose_name=_("Type de document")
+    )
+    name = models.CharField(
+        max_length=200,
+        verbose_name=_("Nom du template"),
+        help_text=_("Nom pour identifier ce template de signatures")
+    )
+    active = models.BooleanField(
+        default=False,
+        verbose_name=_("Actif"),
+        help_text=_("Seul un template peut être actif par type de document")
+    )
+    description = models.TextField(
+        blank=True,
+        null=True,
+        verbose_name=_("Description")
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        app_label = 'products'
+        verbose_name = _("Template de signatures")
+        verbose_name_plural = _("Templates de signatures")
+        ordering = ['document_type', '-active', 'name']
+
+    def __str__(self):
+        status = "✓" if self.active else ""
+        return f"{status} {self.get_document_type_display()} - {self.name}"
+
+    def save(self, *args, **kwargs):
+        """Ensure only one active template per document type"""
+        if self.active:
+            # Deactivate all other templates for this document type
+            DocumentSignatureTemplate.objects.filter(
+                document_type=self.document_type,
+                active=True
+            ).exclude(pk=self.pk).update(active=False)
+        super().save(*args, **kwargs)
+
+    def get_signatures_ordered(self):
+        """Get all signatures for this template ordered by their order field"""
+        return self.signatures.all().order_by('order')
+
+
+class DocumentSignature(models.Model):
+    """Individual signature within a template"""
+    template = models.ForeignKey(
+        DocumentSignatureTemplate,
+        on_delete=models.CASCADE,
+        related_name='signatures',
+        verbose_name=_("Template")
+    )
+    label = models.CharField(
+        max_length=200,
+        verbose_name=_("Label de la signature"),
+        help_text=_("Ex: Directeur des achats, Directeur général")
+    )
+    order = models.IntegerField(
+        default=0,
+        verbose_name=_("Ordre"),
+        help_text=_("Ordre d'affichage des signatures")
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        app_label = 'products'
+        verbose_name = _("Signature")
+        verbose_name_plural = _("Signatures")
+        ordering = ['template', 'order', 'label']
+        unique_together = ['template', 'order']
+
+    def __str__(self):
+        return f"{self.template.get_document_type_display()} - {self.label} (Ordre: {self.order})"

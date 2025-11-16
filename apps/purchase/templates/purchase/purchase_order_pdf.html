@@ -87,18 +87,17 @@
         
         .header-company-name {
             font-size: 10pt;
-            line-height: 1;
-            margin-bottom: -3px;
+
         }
         
         .header-secondary-name {
             font-size: 10pt;
-            margin-bottom: -3px;
+            margin-bottom: -1px;
         }
         
         .header-contact-line {
             font-size: 9pt;
-            margin-bottom: -3px;
+            margin-bottom: -1px;
 
         }
         
@@ -107,7 +106,7 @@
         }
         
         .header-order-number {
-            font-size: 12pt;
+            font-size: 10pt;
             margin-bottom: -5px;
         }
         
@@ -671,9 +670,19 @@
         </div>
         {% endif %}
         
-        <div class="signatures">
-          
+        {% if signatures %}
+        <div class="signatures" style="margin-top: 40px; page-break-inside: avoid;">
+            <div style="display: flex; justify-content: space-around; align-items: flex-start; width: 100%;">
+                {% for signature in signatures %}
+                    <div style="text-align: center; flex: 1; padding-top: 0px; {% if not forloop.last %}border-right: 0.5px dashed #000; padding-right: 10px;{% endif %}">
+                    <div style="margin-bottom: 100px; padding-top: 5px; min-width: 150px;">
+                        <div style="font-weight: 400; margin-top: 5px;font-size: 8pt;">{{ signature.label }}</div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
         </div>
+        {% endif %}
     </div>
 </body>
 </html>

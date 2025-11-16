@@ -811,9 +811,11 @@ class PurchaseOrder(ConcurrentTransitionMixin, models.Model):
             )
         
         if not self.workflow:
+            # Get the active workflow for purchase orders
             self.workflow = WorkflowTemplate.objects.filter(
                 document_type='purchase_order',
-                active=True
+                active=True,
+                is_deleted=False
             ).first()
             
             if not self.workflow:

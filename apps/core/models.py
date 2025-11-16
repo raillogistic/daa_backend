@@ -56,6 +56,7 @@ class CompanySettings(models.Model):
     
     # Contact Information
     phone = models.CharField(max_length=50, blank=True)
+    fax = models.CharField(max_length=50, blank=True)
     email = models.EmailField(blank=True)
     website = models.URLField(blank=True)
     address = models.TextField(blank=True)

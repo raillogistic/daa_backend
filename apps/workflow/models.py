@@ -68,9 +68,22 @@ class WorkflowTemplate(models.Model):
         
         super().save(*args, **kwargs)
 
-    def get_ordered_steps(self):
-        """Get workflow steps in order"""
-        return self.steps.filter(active=True, is_deleted=False).order_by('sequence')
+    def get_ordered_steps(self, document=None):
+        """
+        Get workflow steps in order, optionally filtered by document amount_limit.
+        If document is provided, only returns steps that apply to the document.
+        """
+        steps = self.steps.filter(active=True, is_deleted=False).order_by('sequence')
+        
+        if document is not None:
+            # Filter steps that apply to this document based on amount_limit
+            applicable_steps = []
+            for step in steps:
+                if step.applies_to_document(document):
+                    applicable_steps.append(step)
+            return applicable_steps
+        
+        return steps
 
     def get_step_count(self):
         """Get number of active steps"""
@@ -136,6 +149,14 @@ class WorkflowStep(models.Model):
         default=True, 
         verbose_name=_("Envoyer notification")
     )
+    amount_limit = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        verbose_name=_("Montant minimum (DA)"),
+        help_text=_("Montant minimum du bon de commande pour que cette étape soit requise. Laissez vide pour que l'étape soit toujours requise.")
+    )
     active = models.BooleanField(default=True, verbose_name=_("Actif"))
     is_deleted = models.BooleanField(default=False, verbose_name=_("Supprimé"))
     created_at = models.DateTimeField(auto_now_add=True)
@@ -147,7 +168,35 @@ class WorkflowStep(models.Model):
         - 'requester_department_manager': returns the manager of the document creator's department
         - 'department_manager': returns the manager of the selected department
         - 'specific_user': returns the selected user
+        
+        Checks for active interims first, and if found, returns the acting manager instead.
         """
+        from django.utils import timezone
+        from datetime import date
+        
+        # Determine which department to check for interims
+        department_to_check = None
+        if self.approver_type == 'requester_department_manager':
+            creator = getattr(document, 'creator', None)
+            if creator:
+                department_to_check = getattr(creator, 'department', None)
+        elif self.approver_type == 'department_manager':
+            department_to_check = self.department
+        
+        # Check for active interim if we have a department
+        if department_to_check:
+            today = timezone.now().date()
+            active_interim = Interim.objects.filter(
+                department=department_to_check,
+                start_date__lte=today,
+                end_date__gte=today,
+                active=True
+            ).first()
+            
+            if active_interim and active_interim.acting_user:
+                return active_interim.acting_user
+        
+        # No active interim, return regular approver
         if self.approver_type == 'specific_user':
             return self.approver
         elif self.approver_type == 'requester_department_manager':
@@ -196,6 +245,23 @@ class WorkflowStep(models.Model):
     def __str__(self):
         return f"{self.workflow.name} - Step {self.sequence}: {self.name}"
     
+    def applies_to_document(self, document):
+        """
+        Check if this step applies to the given document based on amount_limit.
+        - If amount_limit is None: step always applies
+        - If amount_limit is set: step only applies if document total >= amount_limit
+        """
+        if self.amount_limit is None:
+            return True
+        
+        # Get document total amount
+        if hasattr(document, 'get_total_amount'):
+            document_total = document.get_total_amount()
+            return document_total >= self.amount_limit
+        
+        # If document doesn't have get_total_amount, assume it applies
+        return True
+    
     def delete(self, hard=False, *args, **kwargs):
         """Soft delete by default, hard delete if hard=True"""
         if hard:
@@ -238,27 +304,39 @@ class ApprovalInstance(models.Model):
         if self.current_step_sequence == 0:
             return None
         
-        return self.workflow.steps.filter(
-            sequence=self.current_step_sequence,
-            active=True,
-            is_deleted=False
-        ).first()
+        document = self.content_object
+        applicable_steps = self.workflow.get_ordered_steps(document)
+        
+        # Find step with matching sequence in applicable steps
+        for step in applicable_steps:
+            if step.sequence == self.current_step_sequence:
+                return step
+        
+        return None
 
     def get_next_step(self):
-        """Get next workflow step"""
-        return self.workflow.steps.filter(
-            sequence__gt=self.current_step_sequence,
-            active=True,
-            is_deleted=False
-        ).order_by('sequence').first()
+        """Get next workflow step, filtered by amount_limit"""
+        document = self.content_object
+        applicable_steps = self.workflow.get_ordered_steps(document)
+        
+        # Find next step after current sequence
+        for step in applicable_steps:
+            if step.sequence > self.current_step_sequence:
+                return step
+        
+        return None
 
     def get_all_steps(self):
-        """Get all workflow steps"""
-        return self.workflow.get_ordered_steps()
+        """Get all workflow steps applicable to the document"""
+        document = self.content_object
+        return self.workflow.get_ordered_steps(document)
 
     def get_progress_percentage(self):
         """Calculate approval progress percentage"""
-        total_steps = self.workflow.steps.filter(active=True, is_deleted=False).count()
+        document = self.content_object
+        applicable_steps = self.workflow.get_ordered_steps(document)
+        total_steps = len(applicable_steps)
+        
         if total_steps == 0:
             return 0
         
@@ -484,3 +562,81 @@ class ApprovalHistory(models.Model):
 
     def __str__(self):
         return f"{self.step.name} - {self.get_action_display()}"
+
+class Interim(models.Model):
+    """Interim management - temporary acting managers when regular managers are on leave"""
+    department = models.ForeignKey(
+        'core.Department',
+        on_delete=models.CASCADE,
+        related_name='interims',
+        verbose_name=_("Département")
+    )
+    acting_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='acting_interims',
+        verbose_name=_("Responsable intérimaire")
+    )
+    start_date = models.DateField(verbose_name=_("Date de début"))
+    end_date = models.DateField(verbose_name=_("Date de fin"))
+    active = models.BooleanField(default=True, verbose_name=_("Actif"))
+    notes = models.TextField(blank=True, null=True, verbose_name=_("Notes"))
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='created_interims',
+        verbose_name=_("Créé par"),
+        null=True,
+        blank=True
+    )
+
+    class Meta:
+        verbose_name = _("Intérim")
+        verbose_name_plural = _("Intérims")
+        ordering = ['-start_date', 'department']
+        indexes = [
+            models.Index(fields=['department', 'start_date', 'end_date']),
+        ]
+
+    def __str__(self):
+        return f"{self.department.name} - {self.acting_user.get_full_name()} ({self.start_date} - {self.end_date})"
+    
+    def clean(self):
+        """Validate interim dates"""
+        from django.core.exceptions import ValidationError
+        from django.utils import timezone
+        
+        if self.end_date < self.start_date:
+            raise ValidationError({
+                'end_date': _("La date de fin doit être postérieure à la date de début")
+            })
+        
+        # Check for overlapping interims for the same department
+        today = timezone.now().date()
+        overlapping = Interim.objects.filter(
+            department=self.department,
+            active=True,
+            start_date__lte=self.end_date,
+            end_date__gte=self.start_date
+        )
+        
+        if self.pk:
+            overlapping = overlapping.exclude(pk=self.pk)
+        
+        if overlapping.exists():
+            raise ValidationError({
+                'start_date': _("Il existe déjà un intérim actif pour ce département sur cette période")
+            })
+    
+    def save(self, *args, **kwargs):
+        """Override save to run validation"""
+        self.full_clean()
+        super().save(*args, **kwargs)
+    
+    def is_active(self):
+        """Check if interim is currently active based on dates"""
+        from django.utils import timezone
+        today = timezone.now().date()
+        return self.active and self.start_date <= today <= self.end_date

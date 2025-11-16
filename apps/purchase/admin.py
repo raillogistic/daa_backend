@@ -138,8 +138,8 @@ class OrderAttachmentAdmin(admin.ModelAdmin):
 class PurchaseRequestLineInline(admin.TabularInline):
     model = PurchaseRequestLine
     extra = 1
-    fields = ['sequence', 'product_description', 'category', 
-              'quantity', 'unit_price', 'subtotal']
+    fields = ['sequence', 'product_description', 
+              'quantity', 'unit_price', 'subtotal', 'notes']
     readonly_fields = ['subtotal']
 
 
@@ -304,7 +304,7 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
         }),
         ('Relations', {
             'fields': ('creator', 'department', 'supplier', 
-                       'purchase_request', 'workflow')
+                       'purchase_requests', 'workflow')
         }),
         ('Statut', {
             'fields': ('status', 'submitted_at', 'approved_at', 'rejected_at')

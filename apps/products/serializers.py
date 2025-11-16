@@ -105,3 +105,25 @@ class CategorySpendingLimitDocumentSerializer(ModelPropertiesMixin):
         }
 
 
+class DocumentSignatureSerializer(ModelPropertiesMixin):
+    class Meta:
+        model = DocumentSignature
+        fields = '__all__'
+        properties = []
+        
+        expandable_fields = {
+            'template': ('apps.products.serializers.DocumentSignatureTemplateSerializer', {'many': False}),
+        }
+
+
+class DocumentSignatureTemplateSerializer(ModelPropertiesMixin):
+    class Meta:
+        model = DocumentSignatureTemplate
+        fields = '__all__'
+        properties = []
+        
+        expandable_fields = {
+            'signatures': ('apps.products.serializers.DocumentSignatureSerializer', {'many': True}),
+        }
+
+

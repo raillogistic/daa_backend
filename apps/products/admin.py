@@ -1,5 +1,8 @@
 from django.contrib import admin
-from .models import DocumentType, ProductCategory, CategoryDocument
+from .models import (
+    DocumentType, ProductCategory, CategoryDocument,
+    DocumentSignatureTemplate, DocumentSignature
+)
 
 
 @admin.register(DocumentType)
@@ -33,3 +36,44 @@ class CategoryDocumentAdmin(admin.ModelAdmin):
     list_display = ['category', 'document_type', 'required', 'order']
     list_filter = ['required', 'category']
     ordering = ['category', 'order']
+
+
+class DocumentSignatureInline(admin.TabularInline):
+    """Inline admin for managing signatures within a template"""
+    model = DocumentSignature
+    extra = 1
+    fields = ['label', 'order']
+    ordering = ['order']
+
+
+@admin.register(DocumentSignatureTemplate)
+class DocumentSignatureTemplateAdmin(admin.ModelAdmin):
+    list_display = ['name', 'document_type', 'active', 'signatures_count', 'created_at']
+    list_filter = ['active', 'document_type', 'created_at']
+    search_fields = ['name', 'description']
+    ordering = ['document_type', '-active', 'name']
+    inlines = [DocumentSignatureInline]
+    
+    fieldsets = (
+        ('Informations Générales', {
+            'fields': ('document_type', 'name', 'active', 'description')
+        }),
+    )
+    
+    def signatures_count(self, obj):
+        """Display number of signatures in this template"""
+        return obj.signatures.count()
+    signatures_count.short_description = 'Nombre de signatures'
+
+
+@admin.register(DocumentSignature)
+class DocumentSignatureAdmin(admin.ModelAdmin):
+    list_display = ['label', 'template', 'order', 'created_at']
+    list_filter = ['template__document_type', 'template', 'created_at']
+    search_fields = ['label', 'template__name']
+    ordering = ['template', 'order', 'label']
+    
+    def get_queryset(self, request):
+        """Optimize queryset"""
+        qs = super().get_queryset(request)
+        return qs.select_related('template')

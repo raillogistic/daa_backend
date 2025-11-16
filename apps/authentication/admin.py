@@ -9,73 +9,44 @@ from .models import CustomUser
 
 
 # Define available pages for selection
+# These pages match the routes defined in frontend/src/routes.tsx
 AVAILABLE_PAGES = [
     {
         'path': '/dashboard',
-        'name': 'Dashboard',
-        'children': [
-            {'path': '/dashboard', 'name': 'Dashboard'},
-        ],
+        'name': 'Accueil',
     },
     {
-        'path': '/rotations',
-        'name': 'Rotations',
-        'children': [
-            {'path': '/rotations/mrns', 'name': 'Mrns'},
-            {'path': '/rotations/chargement', 'name': 'Chargement'},
-            {'path': '/rotations/reception', 'name': 'Reception'},
-        ],
+        'path': '/plates',
+        'name': "Demande d'achat",
     },
     {
-        'path': '/conteneurs',
-        'name': 'Conteneurs',
+        'path': '/purchase-orders',
+        'name': 'Bon de commande',
     },
     {
-        'path': '/bareme',
-        'name': 'Bareme',
+        'path': '/purchase-orders-approvals',
+        'name': 'Approbations de commandes',
     },
     {
-        'path': '/facturation',
-        'name': 'Facturation',
-        'children': [
-            {'path': '/facturation', 'name': 'Facturation'},
-        ],
+        'path': '/purchase-requests-approvals',
+        'name': "Approbations demande d'achat",
     },
     {
-        'path': '/visites',
-        'name': 'Visites',
-        'children': [
-            {'path': '/visites/ordinaire', 'name': 'Ordinaire'},
-            {'path': '/visites/groupage', 'name': 'Groupage'},
-        ],
+        'path': '/workflow',
+        'name': 'Workflow',
     },
     {
-        'path': '/documents',
-        'name': 'Documents',
-        'children': [
-            {'path': '/documents/factures', 'name': 'Factures'},
-            {'path': '/documents/proformas', 'name': 'Proformas'},
-            {'path': '/documents/paiements', 'name': 'Paiements'},
-            {'path': '/documents/prestations', 'name': 'Prestations'},
-        ],
-    },
-    {
-        'path': '/documentsgroupage',
-        'name': 'Documents Groupage',
-        'children': [
-            {'path': '/documentsgroupage/factures', 'name': 'Factures Groupage'},
-            {'path': '/documentsgroupage/proformas', 'name': 'Proformas Groupage'},
-            {'path': '/documentsgroupage/bonsorties', 'name': 'Bons Sortie Groupage'},
-        ],
-    },
-    {
-        'path': '/dynamic-report',
-        'name': 'Rapports Dynamiques',
+        'path': '/notifications',
+        'name': 'Notifications',
     },
     {
         'path': '/references',
         'name': 'References',
-    }
+    },
+    {
+        'path': '/account-settings',
+        'name': 'Mon Compte',
+    },
 ]
 
 

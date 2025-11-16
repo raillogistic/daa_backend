@@ -1,0 +1,117 @@
+{% load static %} {% load admin_urls %}
+<style>
+  @font-face {
+    font-family: Balooma;
+    src: url(staticfiles/fonts/BalooTamma2-VariableFont_wght.ttf);
+  }
+
+  @font-face {
+    font-family: Roboto;
+    src: url(staticfiles/fonts/Roboto-Medium.ttf);
+  }
+
+  * {
+    font-family: "Balooma";
+  }
+  @page {
+    size: A4;
+    margin: 1cm;
+  }
+  header {
+    position: fixed;
+    top: 0;
+    left: 0;
+    background-color: white;
+    background-image: url(media/logo.png);
+
+    background-repeat: no-repeat;
+    background-position: center;
+    width: 100%;
+    background-size: 180px 80px;
+    background-position: right top;
+  }
+
+  .logo::after {
+    background: url("logdo.png");
+    height: 50px;
+    width: 50px;
+  }
+
+  .header1 {
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .left,
+  .right {
+    line-height: 5px;
+  }
+
+  .info {
+    white-space: nowrap;
+
+    font-size: 12px;
+    margin-top: 70px;
+  }
+
+  .info2 {
+    font-size: 12px;
+  }
+  .header2 {
+    display: flex;
+    justify-content: space-between;
+    align-self: center;
+    align-items: center;
+  }
+  .center {
+    text-align: center;
+  }
+  .left {
+    text-align: left;
+  }
+  .right {
+    display: flex;
+    flex-direction: row;
+    text-align: left;
+    margin-top: 0.2cm;
+    line-height: 5px;
+    margin-right: 0.3cm;
+    width: 30%;
+  }
+  hr {
+    background-color: transparent;
+    color: transparent;
+    border-top: solid black 1px;
+  }
+</style>
+
+<body>
+  <header>
+    <div style="color: black; display: flex; justify-content: space-between">
+      <span
+        style="
+          flex-grow: 1;
+          font-size: 22px;
+          font-weight: bold;
+          text-align: center;
+        "
+      >
+        <u
+          >{% if data.is_debit%} Note de debit {%else%} Facture {%endif%} N°:</u
+        >
+        {% if data.reference %} {{data.reference}} {%else%} S/N {%endif%}
+      </span>
+      <span style="font-size: 14px">
+        {%if data.zone.lieu%} {{data.zone.lieu}} {%else%} Rouiba {%endif%} , le
+        {{data.date|date:"d-m-Y"}}
+      </span>
+    </div>
+    {%if data.complementaire%}
+    <p style="line-height: 0px; font-size: 12px; margin-top: 2px">
+      <strong
+        >Complémentaire de la facture {{data.complementaire.reference}}</strong
+      >
+    </p>
+    {%endif%}
+  </header>
+</body>

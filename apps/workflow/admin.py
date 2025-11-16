@@ -2,7 +2,8 @@ from django.contrib import admin
 from django.utils.html import format_html
 from django.contrib import messages
 from django.db import transaction
-from .models import WorkflowTemplate, WorkflowStep, ApprovalInstance, ApprovalHistory
+from django.utils import timezone
+from .models import WorkflowTemplate, WorkflowStep, ApprovalInstance, ApprovalHistory, Interim
 
 
 class WorkflowStepInline(admin.TabularInline):
@@ -121,3 +122,61 @@ class ApprovalHistoryAdmin(admin.ModelAdmin):
             obj.get_action_display()
         )
     action_badge.short_description = 'Action'
+
+
+@admin.register(Interim)
+class InterimAdmin(admin.ModelAdmin):
+    list_display = ['id', 'department', 'acting_user', 'start_date', 
+                    'end_date', 'status_badge', 'active', 'created_at']
+    list_filter = ['active', 'department', 'start_date', 'end_date', 'created_at']
+    search_fields = ['department__name', 'acting_user__username', 
+                     'acting_user__first_name', 'acting_user__last_name', 'notes']
+    readonly_fields = ['created_at', 'updated_at', 'created_by']
+    fieldsets = (
+        ('Informations de base', {
+            'fields': ('department', 'acting_user', 'active')
+        }),
+        ('Période', {
+            'fields': ('start_date', 'end_date')
+        }),
+        ('Informations supplémentaires', {
+            'fields': ('notes',)
+        }),
+        ('Métadonnées', {
+            'fields': ('created_by', 'created_at', 'updated_at'),
+            'classes': ('collapse',)
+        }),
+    )
+    ordering = ['-start_date', 'department']
+    date_hierarchy = 'start_date'
+    
+    def status_badge(self, obj):
+        """Display current status of the interim"""
+        today = timezone.now().date()
+        
+        if not obj.active:
+            color = 'gray'
+            text = 'Inactif'
+        elif today < obj.start_date:
+            color = 'blue'
+            text = 'À venir'
+        elif obj.start_date <= today <= obj.end_date:
+            color = 'green'
+            text = 'Actif'
+        else:
+            color = 'red'
+            text = 'Expiré'
+        
+        return format_html(
+            '<span style="background-color: {}; color: white; '
+            'padding: 3px 10px; border-radius: 3px; font-weight: bold;">{}</span>',
+            color,
+            text
+        )
+    status_badge.short_description = 'Statut'
+    
+    def save_model(self, request, obj, form, change):
+        """Set created_by to current user if creating new interim"""
+        if not change:  # If creating new object
+            obj.created_by = request.user
+        super().save_model(request, obj, form, change)

@@ -1,0 +1,154 @@
+{% load static %} {% load humanize %}
+<html>
+  <head>
+    <style type="text/css">
+      @page {
+        margin-bottom: 1.6cm;
+        size: A4;
+        border: 3px solid black;
+        @bottom-center {
+          content: "Tel: 0770 27 73 79 / Fax: 023 873 937 / Email: commerciale@rail-logistic.dz / site www.rail-logistic.dz";
+          white-space: pre;
+          font-size: 11px;
+        }
+
+        @bottom-left {
+          content: " PAGE " counter(page) " / " counter(pages);
+        }
+      }
+
+      .title {
+        color: #1e5799;
+        font-weight: bold;
+      }
+
+      .footer {
+        text-align: center;
+      }
+
+      .result th {
+        padding-left: 5px;
+        border-bottom: 1px solid black;
+        white-space: nowrap;
+      }
+      .result td {
+        font-weight: bold;
+        border-bottom: 1px solid black;
+        white-space: nowrap;
+      }
+      .content-table {
+        /* background-color: red; */
+        border: 1px solid black;
+        border-radius: 10px;
+        /* background-color: red; */
+      }
+      .content-table tr:nth-child(even) {
+        /* background-color: rgba(0, 0, 0, 0.1); */
+      }
+      .content-table tr {
+        border-bottom: 1px solid black;
+      }
+      .content-table th {
+        padding: 10px 0px;
+        background-color: rgba(0, 0, 0, 0.1);
+        /* padding-left: 5px; */
+        text-align: left;
+        font-weight: bold;
+        line-height: 15px;
+        padding-top: 3px;
+        border: 1px solid rgba(80, 80, 80, 1);
+        border-left: 1px solid rgba(80, 80, 80, 1);
+        font-size: 12px;
+      }
+
+      .content-table td {
+        text-align: left;
+        line-height: 15px;
+        padding-top: 4px;
+        padding-bottom: 2px;
+        border: 0px;
+        border-right: 1px solid rgba(80, 80, 80, 1);
+        border-left: 1px solid rgba(80, 80, 80, 1);
+        padding: 3px 5px;
+      }
+      .content-table td .first,
+      .content-table th .first {
+        /* border-right: 1px solid black; */
+        width: 100%;
+        text-align: center;
+        padding-left: 0;
+      }
+
+      .paiement-td {
+        line-height: 10px;
+      }
+      .avoid-split {
+        -pdf-keep-with-next: true;
+      }
+      tr {
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+
+      .center {
+        text-align: center;
+      }
+      @font-face {
+        font-family: Balooma;
+        src: url(staticfiles/fonts/BalooTamma2-VariableFont_wght.ttf);
+      }
+      @font-face {
+        font-family: Roboto;
+        src: url(staticfiles/fonts/Roboto-Medium.ttf);
+      }
+
+      * {
+        font-family: "Balooma";
+      }
+      html,
+      body {
+        font-size: 12px;
+        margin: 0;
+        padding: 0;
+      }
+
+      .info {
+        width: 100%;
+        display: flex;
+        flex-direction: row;
+        justify-content: space-between;
+        padding-top: 0.2cm;
+      }
+      .client {
+        width: 40%;
+        margin: 0px 1px;
+        height: fit-content;
+        line-height: 16px;
+        /* border:1px solid black; */
+        /* border-radius:5px; */
+        font-size: 13px;
+        padding: 5px 0px;
+      }
+      .paiements td {
+        border-bottom: black 1px black;
+        text-align: center;
+        font-size: 11px;
+      }
+      .paiements th {
+        text-align: center;
+        border-bottom: black 1px black;
+        font-size: 11px;
+        background-color: rgba(0, 0, 0, 0.1);
+      }
+      .qr-code {
+        position: fixed;
+        bottom: 0px; /* Adjust to avoid overlapping with the contact text */
+        right: 0px;
+        transform: translateY(1.3cm) translateX(0.2cm);
+      }
+    </style>
+  </head>
+  <body class="body" style="">
+  
+  </body>
+</html>

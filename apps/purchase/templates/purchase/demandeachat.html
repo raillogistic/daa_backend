@@ -1,0 +1,333 @@
+{% load static %}
+<html>
+
+<head>
+  <style>
+    @font-face {
+      font-family: TIMES;
+      src: url(media/times.ttf) format("truetype");
+    }
+
+    .signataire td {
+      border: 1px solid black;
+      border-collapse: collapse;
+    }
+
+    table td {}
+
+    .times {
+      font-family: TIMES;
+      font-weight: bold;
+    }
+
+    .bordered td,
+    .bordered th {
+      border: 1px solid black;
+
+    }
+
+    html,
+    body {
+
+      margin: 0;
+      padding: 0;
+      font-size: 12px;
+    }
+
+    @page {
+      border: 1px solid black;
+      padding: 0.5cm;
+      size: A4 portrait;
+      margin-bottom: 1.5cm;
+
+      @bottom-center {
+        content: "page" counter(page) "/" counter(pages)"";
+        white-space: pre;
+        font-size: 10px;
+        height: 2cm;
+      }
+
+      @bottom-right {
+        content: "C.Doc. : 04001";
+        white-space: pre;
+        height: 2cm;
+        text-align: right;
+        transform: translateY(-1cm);
+
+        color: #2e74b5;
+      }
+
+      @font-face {
+        font-family: TIMES;
+        src: url(media/times.ttf) format("truetype");
+      }
+
+      table {
+        -pdf-keep-in-frame-mode: error;
+      }
+    }
+
+    .signature {
+      padding-top: 3px;
+      font-weight: bold;
+      font-size: 11px;
+      border: 1px solid black;
+      padding: 5px;
+      width: 25%;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .signature div {
+      background-color: red;
+      text-align: center;
+
+    }
+
+    .grow {
+      flex-grow: 1;
+
+    }
+
+    .signatures {
+      text-align: center;
+
+      width: 100%;
+      margin-top: 1cm;
+      display: flex;
+      flex-direction: row;
+    }
+  </style>
+</head>
+
+<body class="body">
+  <div id="content_frame">
+    <br />
+    <table repeat="1" style="
+        border-collapse: collapse;
+        width:100%;
+        border: 2px solid black;
+        border-bottom: 1px solid black;
+        height: auto;
+        font-size: 11px;">
+      <thead>
+        <tr>
+          <td colspan="5" style="
+                padding: 4px;
+                padding-top: 10px;
+                padding-bottom: 6px;
+                font-size: 11px;
+                font-weight: bold;
+              ">
+            <table>
+              <tbody>
+                <tr>
+                  <td colspan="5">
+                    Identification du demandeur :
+                    <b style="font-weight: 300">{{ data.structure.designation }}</b>
+                  </td>
+                  <td>
+                    Date :
+                    <b style="font-weight: 300">{{ data.date|date:"d/m/Y" }}</b>
+                  </td>
+                </tr>
+                <tr>
+                  <td colspan="2">Département : / <b></b></td>
+                  <td colspan="2">
+                    Direction :
+                    <b style="font-weight: 300">
+                      {{ data.structure.designation }}</b>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </td>
+        </tr>
+        <tr class="bordered" style="
+              border: 1px solid black;
+              height: 30px;
+              padding-top: 5px;
+              background-color: #bfbfbf;
+              line-height: 20px;
+            ">
+          <th style="text-align: center; width: 5%">N°.</th>
+          <th style="text-align: center; width: 35%">
+            Désignation de l'article
+          </th>
+          <th style="text-align: center; width: 25%">Réference</th>
+          <th style="text-align: center; width: 10%">Quantité</th>
+          <th style="text-align: center">Observations</th>
+        </tr>
+      </thead>
+      <tbody>
+
+
+
+
+
+
+
+
+
+
+
+        {% for item in context.lines %}
+
+        <tr class="bordered" style="
+              border: 1px solid black;
+              height: 30px;
+              padding-top: 8px;
+              padding-right: 5px;
+              font-size: 8pt;
+              height: auto;
+              line-height: 25px;
+            ">
+          <td style="text-align: center; padding-left: 5px">
+            {{ item.sequence }}
+          </td>
+          <td style="padding-left: 5px; height: auto">
+            {% if item.product_description is None %} {% else %}
+            {{ item.product_description }} {% endif %}
+          </td>
+          <td style="text-align: center; height: auto; padding-left: 5px">
+            {% if item.reference is not None %} {{ item.reference }}
+            {% else %} {% endif %}
+          </td>
+          <td style="text-align: center; height: auto; padding-left: 5px">
+            {% if item.quantity is None %} {% else %} {{ item.quantity }}
+            {% endif %}
+          </td>
+          <td style="padding-left: 5px; height: auto">
+            {% if item.observation is None %} {% else %}
+            {{item.observation }} {% endif %}
+          </td>
+        </tr>
+
+        {% endfor %}
+
+
+
+
+
+
+
+
+
+
+
+
+
+        <tr style="
+              border: 1px solid black;
+              height: 30px;
+              padding-top: 2px;
+              padding-left: 5px;
+            ">
+          <td colspan="5">
+            - Valeur approximative de l'achat / travaux (devis) :
+            {% if demande.valeur_approximative is None %} {% else %}
+            {{ demande.valeur_approximative }} DA {% endif %}
+          </td>
+        </tr>
+        <tr style="
+              vertical-align: text-top;
+              border: 1px solid black;
+              height: 30px;
+              padding-top: 2px;
+              padding-left: 5px;
+            ">
+          <td colspan="5">
+            <b> - Délai de réception / réalisation :</b>
+            {% if demande.delai_reception is None %} {% else %}
+            {{ demande.delai_reception }} {% endif %}
+          </td>
+        </tr>
+        <tr style="
+              border: 1px solid black;
+              height: 30px;
+              padding-top: 2px;
+              padding-left: 5px;
+            ">
+          <td colspan="5">
+            <b> - Lieu de réceprion : </b> {% if demande.lieu_reception is None %} {% else %}
+            {{ demande.lieu_reception|upper }} {% endif %}
+          </td>
+        </tr>
+        <tr style="
+              border: 1px solid black;
+              height: 30px;
+              padding-top: 2px;
+              padding-left: 5px;
+            ">
+          <td colspan="5">
+            <b>
+              - Source(s) d'achat(s) éventuelle(s) :
+              {% if demande.source_achat is None %} {% else %}
+              {{ demande.source_achat|upper }} {% endif %}
+            </b>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+
+    <table class="signataire" style="border: 2px solid black; border-top: 1px solid black;width:100%;
+      border-collapse: collapse;
+
+      ">
+      <tr class="bordered" style="
+            border: 1px solid black;
+            text-align: center;
+            width:100%;
+          ">
+        {% for v in validations %}
+        <td style=" padding-top: 3px; vertical-align: top; font-weight: bold;width:25%; ">
+          <div style="text-transform: capitalize;">{{v.profile.structure.capitalized}}</div>
+          <div class="grow"> </div>
+          {%if v.validated %}
+          <img style="margin:1cm 5px ;width:4cm;" height="50px" width="100px" src="media/{{v.profile.cachet}}" />
+          {%endif%}
+
+        </td>
+        {%endfor%}
+        {% comment %} <td style=" padding-top: 3px; font-weight: bold;width:25%;">
+          <div>LA DIRECTION</div>
+          <div class="grow"> </div>
+
+          <img style="margin:1cm 5px ;width:4cm;" height="50px" width="100px"
+            src="media/{{data.structure.top_manager.profile.cachet}}" />
+        </td>
+        <td style=" padding-top: 3px; font-weight: bold;width:25%">
+          <div>LA DIRECTION DES <br />
+            ACHATS & APP. (DAA)</div>
+          <img style="margin:1cm 5px ;width:4cm;" height="50px" width="100px"
+            src="media/{{extra_data.dfc.top_manager.profile.cachet}}" />
+        </td>
+        <td style=" padding-top: 3px; font-weight: bold;width:25%">
+          <div>DIRECTION DE L'ADMINISTRATION ET DES FINANCES (DAF)</div>
+          <img style="margin:1cm 5px ;width:4cm;" height="50px" width="100px"
+            src="media/{{extra_data.acheteur.top_manager.profile.cachet}}" />
+        </td>
+        <td style=" padding-top: 3px; font-weight: bold;width:25%">
+          <div>LA DIRECTION GENERALE</div>
+          <img style="margin:1cm 5px ;width:4cm;" height="50px" width="100px"
+            src="media/{{extra_data.dg.profile.cachet}}" />
+
+        </td> {% endcomment %}
+      </tr>
+    </table>
+
+    <!-- <h4 style="font-weight: bold">ACCUSE DE RECEPTION DAA  :</h4>
+    <p style="font-weight: bold">Reçu le:</p>
+    <p style="font-weight: bold">Par :</p>
+
+    <h4 style="font-weight: bold; margin-top: 30px">
+      ACCUSE DE RECEPTION DFC :
+    </h4>
+    <p style="font-weight: bold">Reçu le:</p>
+    <p style="font-weight: bold">Par :</p> -->
+  </div>
+
+</body>
+
+</html>

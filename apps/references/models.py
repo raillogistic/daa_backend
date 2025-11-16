@@ -2,6 +2,37 @@ from django.db import models
 from django.utils.translation import gettext_lazy as _
 
 
+class SecteurActivite(models.Model):
+    """Business sector/activity sector"""
+    name = models.CharField(
+        max_length=200,
+        unique=True,
+        verbose_name=_("Nom du secteur"),
+        help_text=_("Nom du secteur d'activité")
+    )
+    description = models.TextField(
+        blank=True,
+        null=True,
+        verbose_name=_("Description"),
+        help_text=_("Description du secteur d'activité")
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    @property
+    def desc(self):
+        """Return name for use in reference selects"""
+        return self.name
+
+    class Meta:
+        verbose_name = _("Secteur d'activité")
+        verbose_name_plural = _("Secteurs d'activité")
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
 class Supplier(models.Model):
     """Supplier/Vendor information"""
     name = models.CharField(max_length=200, verbose_name=_("Nom du fournisseur"))
@@ -9,10 +40,24 @@ class Supplier(models.Model):
     phone = models.CharField(max_length=50, blank=True, null=True)
     address = models.TextField(blank=True, null=True)
     active = models.BooleanField(default=True, verbose_name=_("Actif"))
-    nif=models.CharField(max_length=50, blank=True, null=True)
-    art=models.CharField(max_length=50, blank=True, null=True)
-    nis=models.CharField(max_length=50, blank=True, null=True)
-    rc=models.CharField(max_length=50, blank=True, null=True)
+    nif=models.CharField(max_length=50, blank=True, null=True, verbose_name=_("NIF"))
+    art=models.CharField(max_length=50, blank=True, null=True, verbose_name=_("ART"))
+    nis=models.CharField(max_length=50, blank=True, null=True, verbose_name=_("NIS"))
+    rc=models.CharField(max_length=50, blank=True, null=True, verbose_name=_("RC"))
+    secteur_activite = models.ManyToManyField(
+        'SecteurActivite',
+        blank=True,
+        verbose_name=_("Secteurs d'activité"),
+        help_text=_("Secteurs d'activité du fournisseur"),
+        related_name='suppliers'
+    )
+    website = models.URLField(blank=True, null=True, verbose_name=_("Site web"))
+    notes = models.TextField(
+        blank=True, 
+        null=True,
+        verbose_name=_("Notes"),
+        help_text=_("Notes supplémentaires sur le fournisseur")
+    )
     
     @property
     def desc(self):
@@ -124,7 +169,7 @@ class Supplier(models.Model):
                 'total_amount': float(order.get_total_before_tva()),
                 'approved_at': order.approved_at.isoformat() if order.approved_at else None,
                 'created_at': order.created_at.isoformat(),
-                'department': order.department.name if order.department else None,
+                'department': order.department.shortcut if order.department and order.department.shortcut else (order.department.name if order.department else None),
             })
         
         return {
@@ -138,11 +183,108 @@ class Supplier(models.Model):
                 'art': self.art,
                 'nis': self.nis,
                 'rc': self.rc,
+                'secteur_activite': [{'id': s.id, 'name': s.name} for s in self.secteur_activite.all()],
             },
             'order_history': order_history,
             'spending_by_year_category': spending_by_year_category,
             'total_spending': float(self.get_total_spending()),
         }
+
+
+class SupplierContact(models.Model):
+    """Contact person for suppliers"""
+    supplier = models.ForeignKey(
+        Supplier,
+        on_delete=models.CASCADE,
+        related_name='contacts',
+        verbose_name=_("Fournisseur")
+    )
+    name = models.CharField(
+        max_length=200,
+        verbose_name=_("Nom"),
+        help_text=_("Nom complet de la personne de contact")
+    )
+    phone = models.CharField(
+        max_length=50,
+        blank=True,
+        null=True,
+        verbose_name=_("Téléphone"),
+        help_text=_("Numéro de téléphone")
+    )
+    email = models.EmailField(
+        blank=True,
+        null=True,
+        verbose_name=_("Email"),
+        help_text=_("Adresse email")
+    )
+    position = models.CharField(
+        max_length=200,
+        blank=True,
+        null=True,
+        verbose_name=_("Poste"),
+        help_text=_("Poste ou fonction de la personne")
+    )
+    is_primary = models.BooleanField(
+        default=False,
+        verbose_name=_("Contact principal"),
+        help_text=_("Indique si c'est le contact principal")
+    )
+    notes = models.TextField(
+        blank=True,
+        null=True,
+        verbose_name=_("Notes"),
+        help_text=_("Notes supplémentaires sur ce contact")
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = _("Contact fournisseur")
+        verbose_name_plural = _("Contacts fournisseur")
+        ordering = ['-is_primary', 'name']
+
+    def __str__(self):
+        return f"{self.name} - {self.supplier.name}"
+
+
+class SupplierAttachment(models.Model):
+    """Document attachments for suppliers"""
+    supplier = models.ForeignKey(
+        Supplier, 
+        on_delete=models.CASCADE, 
+        related_name='attachments',
+        verbose_name=_("Fournisseur")
+    )
+    title = models.CharField(
+        max_length=255,
+        verbose_name=_("Titre"),
+        help_text=_("Titre ou description du document")
+    )
+    file = models.FileField(
+        upload_to='suppliers/%Y/%m/', 
+        verbose_name=_("Fichier")
+    )
+    filename = models.CharField(max_length=255)
+    uploaded_by = models.ForeignKey(
+        'authentication.CustomUser', 
+        on_delete=models.PROTECT,
+        verbose_name=_("Téléchargé par")
+    )
+    uploaded_at = models.DateTimeField(auto_now_add=True, verbose_name=_("Date de téléchargement"))
+    notes = models.TextField(blank=True, null=True, verbose_name=_("Notes"))
+
+    class Meta:
+        verbose_name = _("Pièce jointe fournisseur")
+        verbose_name_plural = _("Pièces jointes fournisseur")
+        ordering = ['-uploaded_at']
+
+    def __str__(self):
+        return f"{self.supplier.name} - {self.title}"
+
+    def save(self, *args, **kwargs):
+        if not self.filename:
+            self.filename = self.file.name
+        super().save(*args, **kwargs)
 
 
 class DynamicStatus(models.Model):

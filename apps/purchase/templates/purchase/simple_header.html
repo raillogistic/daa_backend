@@ -1,0 +1,85 @@
+{% load static %} {% load admin_urls %}
+<style>
+  @page {
+    size: A4 portrait;
+    padding:1cm;
+    margin:0;
+  }
+  header {
+    position: fixed;
+    top: 0;
+    left: 0;
+    background-color: white;
+    background-image: url(mediafiles/logo.png);
+    background-repeat: no-repeat;
+    background-position: center;
+    width: 100%;
+    background-size: 160px;
+    background-position: left top;
+  }
+
+  .flex{
+    display:flex;
+  }
+  .flex-row{
+    flex-direction:row
+  }
+</style>
+  <header style="">
+    <div style="width:100%;">
+      <div class="flex flex-row" style="width:100%;justify-content:space-between">
+        <div></div>
+        <div><table style="color: #2e74b5">
+            <tr >
+              <td>
+                <b
+                  style="
+                    text-align: center;
+                    font-size: 32pt;
+                    height: 20px;
+                  "
+                  class="times"
+                  >RAIL - LOGISTIC</b
+                >
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <b class="times" style="font-size: 12pt">
+                  EPE-Spa Filliale SNTF</b
+                >
+              </td>
+            </tr>
+          </table></div>
+    </div>
+    <table
+    style="width: 100%; border-top: 1px solid #ed7d31; margin-top: 20px"
+  >
+    <tr>
+      <td></td>
+    </tr>
+  </table>
+  <br/>
+    <div style="text-align:center;line-height:30px">
+        <h1
+          style="
+          text-align:center;
+            font-size: 16pt;
+            margin-bottom: 0px;
+          "
+        >
+          DEMANDE D'ACHAT / TRAVAUX
+        </h1>
+        <h1 style="font-size: 14pt; margin-top: 0px">
+          N°: {{data.reference}}
+        </h1>
+  
+    </div>
+  
+    <br/>
+    <br/>
+  
+    </div>
+    
+</header>
+  

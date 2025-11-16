@@ -13,6 +13,7 @@ from rest_framework.filters import SearchFilter, OrderingFilter
 from rest_framework.response import Response
 from rest_framework.decorators import action
 from rest_flex_fields import is_expanded
+from django.db import transaction
 
 
 
@@ -115,4 +116,84 @@ class CategorySpendingLimitDocumentViewSet(viewsets.ModelViewSet):
             queryset = queryset.select_related('spending_limit')
         if is_expanded(self.request, 'document_type'):
             queryset = queryset.select_related('document_type')
+        return queryset
+
+
+class DocumentSignatureTemplateViewSet(viewsets.ModelViewSet):
+    """
+    API endpoint for DocumentSignatureTemplate model
+    """
+    queryset = DocumentSignatureTemplate.objects.all()
+    serializer_class = DocumentSignatureTemplateSerializer
+    permission_classes = [IsAuthenticated]
+    filterset_class = None  # Will be auto-generated if needed
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    search_fields = ['name', 'description']
+    ordering_fields = ['id', 'name', 'active', 'created_at']
+    ordering = ['document_type', '-active', 'name']
+
+    def get_queryset(self):
+        queryset = DocumentSignatureTemplate.objects.all()
+        if is_expanded(self.request, 'signatures'):
+            queryset = queryset.prefetch_related('signatures')
+        return queryset
+
+    @action(detail=True, methods=['post'], url_path='clone')
+    def clone(self, request, pk=None):
+        """
+        Clone a signature template and all its associated signatures.
+        The cloned template will have "(Copie)" appended to its name and will be inactive.
+        """
+        try:
+            original_template = self.get_object()
+            
+            with transaction.atomic():
+                # Clone the template
+                cloned_template = DocumentSignatureTemplate.objects.create(
+                    document_type=original_template.document_type,
+                    name=f"{original_template.name} (Copie)",
+                    active=False,  # Cloned templates are inactive by default
+                    description=original_template.description
+                )
+                
+                # Clone all signatures
+                for signature in original_template.signatures.all():
+                    DocumentSignature.objects.create(
+                        template=cloned_template,
+                        label=signature.label,
+                        order=signature.order
+                    )
+                
+                # Return the cloned template with signatures expanded
+                serializer = self.get_serializer(cloned_template)
+                return Response({
+                    'status': 'success',
+                    'message': 'Template cloné avec succès',
+                    'data': serializer.data
+                }, status=status.HTTP_201_CREATED)
+                
+        except Exception as e:
+            return Response({
+                'status': 'error',
+                'message': f'Erreur lors du clonage: {str(e)}'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+
+class DocumentSignatureViewSet(viewsets.ModelViewSet):
+    """
+    API endpoint for DocumentSignature model
+    """
+    queryset = DocumentSignature.objects.all()
+    serializer_class = DocumentSignatureSerializer
+    permission_classes = [IsAuthenticated]
+    filterset_class = None  # Will be auto-generated if needed
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    search_fields = ['label']
+    ordering_fields = ['id', 'order', 'label']
+    ordering = ['template', 'order', 'label']
+
+    def get_queryset(self):
+        queryset = DocumentSignature.objects.all()
+        if is_expanded(self.request, 'template'):
+            queryset = queryset.select_related('template')
         return queryset

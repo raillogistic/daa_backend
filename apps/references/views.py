@@ -17,6 +17,19 @@ from rest_flex_fields import is_expanded
 
 
 
+class SecteurActiviteViewSet(viewsets.ModelViewSet):
+    """
+    API endpoint for SecteurActivite model
+    """
+    queryset = SecteurActivite.objects.all()
+    serializer_class = SecteurActiviteSerializer
+    permission_classes = [IsAuthenticated]
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    search_fields = ['name', 'description']
+    ordering_fields = ['id', 'name']
+    ordering = ['name']
+
+
 class SupplierViewSet(viewsets.ModelViewSet):
     """
     API endpoint for Supplier model
@@ -52,6 +65,65 @@ class UserReferenceViewSet(viewsets.ReadOnlyModelViewSet):
     search_fields = ['username', 'first_name', 'last_name', 'email']
     ordering_fields = ['id', 'username', 'first_name', 'last_name']
     ordering = ['last_name', 'first_name']
+
+
+class SupplierContactViewSet(viewsets.ModelViewSet):
+    """
+    API endpoint for SupplierContact model
+    """
+    queryset = SupplierContact.objects.all()
+    serializer_class = SupplierContactSerializer
+    permission_classes = [IsAuthenticated]
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    search_fields = ['name', 'email', 'phone', 'position']
+    ordering_fields = ['id', 'name', 'is_primary', 'created_at']
+    ordering = ['-is_primary', 'name']
+
+    def get_queryset(self):
+        queryset = SupplierContact.objects.all()
+        
+        # Filter by supplier if provided
+        supplier_id = self.request.query_params.get('supplier')
+        if supplier_id:
+            queryset = queryset.filter(supplier_id=supplier_id)
+        
+        if is_expanded(self.request, 'supplier'):
+            queryset = queryset.select_related('supplier')
+        
+        return queryset
+
+
+class SupplierAttachmentViewSet(viewsets.ModelViewSet):
+    """
+    API endpoint for SupplierAttachment model
+    """
+    queryset = SupplierAttachment.objects.all()
+    serializer_class = SupplierAttachmentSerializer
+    permission_classes = [IsAuthenticated]
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    search_fields = ['title', 'filename']
+    ordering_fields = ['id', 'uploaded_at']
+    ordering = ['-uploaded_at']
+
+    def get_queryset(self):
+        queryset = SupplierAttachment.objects.all()
+        
+        # Filter by supplier if provided
+        supplier_id = self.request.query_params.get('supplier')
+        if supplier_id:
+            queryset = queryset.filter(supplier_id=supplier_id)
+        
+        if is_expanded(self.request, 'supplier'):
+            queryset = queryset.select_related('supplier')
+        
+        if is_expanded(self.request, 'uploaded_by'):
+            queryset = queryset.select_related('uploaded_by')
+        
+        return queryset
+    
+    def perform_create(self, serializer):
+        """Set uploaded_by to current user"""
+        serializer.save(uploaded_by=self.request.user)
 
 
 class DynamicStatusViewSet(viewsets.ModelViewSet):

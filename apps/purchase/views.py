@@ -186,7 +186,7 @@ class PurchaseRequestViewSet(viewsets.ModelViewSet):
     
     @action(detail=True, methods=['get'], permission_classes=[IsAuthenticated])
     def approval_status(self, request, pk=None):
-        """Get approval status and history"""
+        """Get approval status and history with all workflow steps"""
         purchase_request = self.get_object()
         approval_instance = purchase_request.get_approval_instance()
         
@@ -194,14 +194,67 @@ class PurchaseRequestViewSet(viewsets.ModelViewSet):
             return Response({
                 'status': purchase_request.status,
                 'approval_instance': None,
-                'can_approve': False
+                'can_approve': False,
+                'all_steps': []
             })
         
         current_step = approval_instance.get_current_step()
-        can_approve = current_step and current_step.approver == request.user
+        current_approver = current_step.get_approver_for_document(purchase_request) if current_step else None
+        can_approve = current_approver == request.user
         
         from apps.workflow.serializers import ApprovalInstanceSerializer
         approval_serializer = ApprovalInstanceSerializer(approval_instance)
+        
+        # Get all workflow steps (applicable to this document)
+        all_steps = approval_instance.get_all_steps()
+        
+        # Get approval history for each step
+        from apps.workflow.models import ApprovalHistory
+        history_items = ApprovalHistory.objects.filter(
+            approval_instance=approval_instance
+        ).select_related('step', 'approver').order_by('step__sequence', '-action_date')
+        
+        # Create a map of step_id to latest history
+        step_history_map = {}
+        for history in history_items:
+            step_id = history.step.id
+            if step_id not in step_history_map:
+                step_history_map[step_id] = history
+        
+        # Build step status list
+        steps_status = []
+        for step in all_steps:
+            history = step_history_map.get(step.id)
+            approver = step.get_approver_for_document(purchase_request)
+            
+            # Determine step status
+            if history:
+                if history.action == 'approved':
+                    status = 'approved'
+                elif history.action == 'rejected':
+                    status = 'rejected'
+                else:
+                    status = 'pending'
+            else:
+                # Check if this step should be pending
+                if step.sequence <= approval_instance.current_step_sequence:
+                    status = 'pending'
+                else:
+                    status = 'not_started'
+            
+            steps_status.append({
+                'id': step.id,
+                'sequence': step.sequence,
+                'name': step.name,
+                'status': status,
+                'approver': {
+                    'id': approver.id if approver else None,
+                    'username': approver.username if approver else None,
+                    'full_name': approver.get_full_name() if approver and hasattr(approver, 'get_full_name') else (approver.username if approver else None),
+                } if approver else None,
+                'action_date': history.action_date.isoformat() if history and history.action_date else None,
+                'notes': history.notes if history else None,
+            })
         
         return Response({
             'status': purchase_request.status,
@@ -209,9 +262,10 @@ class PurchaseRequestViewSet(viewsets.ModelViewSet):
             'current_step': {
                 'id': current_step.id if current_step else None,
                 'name': current_step.name if current_step else None,
-                'approver': current_step.approver.id if current_step else None,
+                'approver': current_approver.id if current_approver else None,
             },
-            'can_approve': can_approve and not approval_instance.is_complete and not approval_instance.is_rejected
+            'can_approve': can_approve and not approval_instance.is_complete and not approval_instance.is_rejected,
+            'all_steps': steps_status
         })
     
     @action(detail=True, methods=['get'], permission_classes=[IsAuthenticated])
@@ -234,6 +288,45 @@ class PurchaseRequestViewSet(viewsets.ModelViewSet):
         # Convert amount to words
         amount_in_words = decimalToText(float(total_amount))
         
+        # Get approval history
+        approval_history_text = ""
+        try:
+            approval_instance = purchase_request.get_approval_instance()
+            if approval_instance:
+                from apps.workflow.models import ApprovalHistory
+                history_items = ApprovalHistory.objects.filter(
+                    approval_instance=approval_instance,
+                    action='approved'
+                ).order_by('action_date', 'step__sequence').select_related('approver', 'step')
+                
+                if history_items.exists():
+                    history_parts = []
+                    for history in history_items:
+                        if history.action_date and history.approver:
+                            approver_name = history.approver.get_full_name() or history.approver.username
+                            date_str = history.action_date.strftime('%d/%m/%Y')
+                            history_parts.append(f"{approver_name} le {date_str}")
+                    
+                    if history_parts:
+                        approval_history_text = " -> ".join(history_parts)
+        except Exception:
+            pass  # If approval instance doesn't exist or error, leave empty
+        
+        # Get signature template for purchase request document type
+        signatures = []
+        try:
+            from apps.products.models import DocumentSignatureTemplate
+            # Get active signature template for purchase request
+            template = DocumentSignatureTemplate.objects.filter(
+                document_type='purchase_request',
+                active=True
+            ).first()
+            
+            if template:
+                signatures = template.get_signatures_ordered()
+        except Exception:
+            pass  # If error, continue without signatures
+        
         # Prepare context
         context = {
             'request': purchase_request,
@@ -246,6 +339,8 @@ class PurchaseRequestViewSet(viewsets.ModelViewSet):
             'total_tva': total_tva,
             'total_amount': total_amount,
             'amount_in_words': amount_in_words,
+            'approval_history_text': approval_history_text,
+            'signatures': signatures,
         }
         # generate_pdf = generate_pdf(request, context, header='purchase/simple_header.html', main='purchase/demandeachat.html', filename='purchase_request_pdf')
         
@@ -552,7 +647,7 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
     
     @action(detail=True, methods=['get'], permission_classes=[IsAuthenticated])
     def approval_status(self, request, pk=None):
-        """Get approval status and history"""
+        """Get approval status and history with all workflow steps"""
         order = self.get_object()
         approval_instance = order.get_approval_instance()
         
@@ -560,14 +655,67 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
             return Response({
                 'status': order.status,
                 'approval_instance': None,
-                'can_approve': False
+                'can_approve': False,
+                'all_steps': []
             })
         
         current_step = approval_instance.get_current_step()
-        can_approve = current_step and current_step.approver == request.user
+        current_approver = current_step.get_approver_for_document(order) if current_step else None
+        can_approve = current_approver == request.user
         
         from apps.workflow.serializers import ApprovalInstanceSerializer
         approval_serializer = ApprovalInstanceSerializer(approval_instance)
+        
+        # Get all workflow steps (applicable to this document)
+        all_steps = approval_instance.get_all_steps()
+        
+        # Get approval history for each step
+        from apps.workflow.models import ApprovalHistory
+        history_items = ApprovalHistory.objects.filter(
+            approval_instance=approval_instance
+        ).select_related('step', 'approver').order_by('step__sequence', '-action_date')
+        
+        # Create a map of step_id to latest history
+        step_history_map = {}
+        for history in history_items:
+            step_id = history.step.id
+            if step_id not in step_history_map:
+                step_history_map[step_id] = history
+        
+        # Build step status list
+        steps_status = []
+        for step in all_steps:
+            history = step_history_map.get(step.id)
+            approver = step.get_approver_for_document(order)
+            
+            # Determine step status
+            if history:
+                if history.action == 'approved':
+                    status = 'approved'
+                elif history.action == 'rejected':
+                    status = 'rejected'
+                else:
+                    status = 'pending'
+            else:
+                # Check if this step should be pending
+                if step.sequence <= approval_instance.current_step_sequence:
+                    status = 'pending'
+                else:
+                    status = 'not_started'
+            
+            steps_status.append({
+                'id': step.id,
+                'sequence': step.sequence,
+                'name': step.name,
+                'status': status,
+                'approver': {
+                    'id': approver.id if approver else None,
+                    'username': approver.username if approver else None,
+                    'full_name': approver.get_full_name() if approver and hasattr(approver, 'get_full_name') else (approver.username if approver else None),
+                } if approver else None,
+                'action_date': history.action_date.isoformat() if history and history.action_date else None,
+                'notes': history.notes if history else None,
+            })
         
         return Response({
             'status': order.status,
@@ -575,9 +723,10 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
             'current_step': {
                 'id': current_step.id if current_step else None,
                 'name': current_step.name if current_step else None,
-                'approver': current_step.approver.id if current_step else None,
+                'approver': current_approver.id if current_approver else None,
             },
-            'can_approve': can_approve and not approval_instance.is_complete and not approval_instance.is_rejected
+            'can_approve': can_approve and not approval_instance.is_complete and not approval_instance.is_rejected,
+            'all_steps': steps_status
         })
     
     @action(detail=False, methods=['get'], permission_classes=[IsAuthenticated])
@@ -751,6 +900,21 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
         # Convert amount to words
         amount_in_words = decimalToText(float(total_amount))
         
+        # Get signature template for purchase order document type
+        signatures = []
+        try:
+            from apps.products.models import DocumentSignatureTemplate
+            # Get active signature template for purchase order
+            template = DocumentSignatureTemplate.objects.filter(
+                document_type='purchase_order',
+                active=True
+            ).first()
+            
+            if template:
+                signatures = template.get_signatures_ordered()
+        except Exception:
+            pass  # If error, continue without signatures
+        
         # Prepare context
         context = {
             'order': order,
@@ -766,6 +930,7 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
             'total_tva': total_tva,
             'total_amount': total_amount,
             'amount_in_words': amount_in_words,
+            'signatures': signatures,
         }
         
         # Render HTML template

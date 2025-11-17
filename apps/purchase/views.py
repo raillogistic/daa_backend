@@ -1099,3 +1099,350 @@ class DeliveryNoteViewSet(viewsets.ModelViewSet):
             queryset = queryset.select_related('created_by')
         return queryset
 
+
+
+class PaymentRequestViewSet(viewsets.ModelViewSet):
+    """
+    API endpoint for PaymentRequest model
+    """
+    queryset = PaymentRequest.objects.all()
+    serializer_class = PaymentRequestSerializer
+    permission_classes = [IsAuthenticated]
+    filterset_class = PaymentRequestFilter
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    search_fields = ['reference', 'request_number', 'notes']
+    ordering_fields = ['id', 'date', 'created_at']
+    ordering = ['-created_at']
+
+    def get_queryset(self):
+        queryset = PaymentRequest.objects.all()
+        
+        # Filter by department - users only see payment requests from their department
+        # (via creator's department) unless they are staff or have is_direction_des_achat flag
+        user = self.request.user
+        if not user.is_staff and not getattr(user, 'is_direction_des_achat', False):
+            # Check if user has a department assigned
+            if user.department:
+                queryset = queryset.filter(creator__department=user.department)
+            else:
+                # If user has no department, show nothing
+                queryset = queryset.none()
+        
+        if is_expanded(self.request, 'creator'):
+            queryset = queryset.select_related('creator') 
+        if is_expanded(self.request, 'supplier'):
+            queryset = queryset.select_related('supplier') 
+        if is_expanded(self.request, 'workflow'):
+            queryset = queryset.select_related('workflow') 
+
+        return queryset
+    
+    @action(detail=False, methods=['get'], permission_classes=[IsAuthenticated])
+    def pending_for_me(self, request):
+        """Get payment requests pending for current user's approval"""
+        from apps.workflow.models import ApprovalInstance, ApprovalHistory
+        from django.contrib.contenttypes.models import ContentType
+        
+        user = request.user
+        payment_request_ct = ContentType.objects.get_for_model(PaymentRequest)
+        
+        pending_request_ids = ApprovalHistory.objects.filter(
+            approval_instance__content_type=payment_request_ct,
+            approval_instance__is_complete=False,
+            approval_instance__is_rejected=False,
+            action='pending',
+            approver=user
+        ).values_list('approval_instance__object_id', flat=True).distinct()
+        
+        queryset = PaymentRequest.objects.filter(id__in=pending_request_ids) if pending_request_ids else PaymentRequest.objects.none()
+        
+        if is_expanded(request, 'creator'):
+            queryset = queryset.select_related('creator')
+        if is_expanded(request, 'supplier'):
+            queryset = queryset.select_related('supplier')
+        if is_expanded(request, 'workflow'):
+            queryset = queryset.select_related('workflow')
+        
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+        
+        serializer = self.get_serializer(queryset, many=True)
+        return Response(serializer.data)
+    
+    @action(detail=False, methods=['get'], permission_classes=[IsAuthenticated])
+    def approved_by_me_but_pending(self, request):
+        """Get payment requests that user has approved or rejected (approval history)"""
+        from apps.workflow.models import ApprovalHistory
+        from django.contrib.contenttypes.models import ContentType
+        
+        user = request.user
+        payment_request_ct = ContentType.objects.get_for_model(PaymentRequest)
+        
+        # Get all payment request IDs where user has approved or rejected at least one step
+        # This shows ALL requests the user has acted on, regardless of final status:
+        # - Fully approved requests (status='approved')
+        # - Requests still in approval (status='in_approval')
+        # - Rejected requests (status='rejected')
+        request_ids = ApprovalHistory.objects.filter(
+            approval_instance__content_type=payment_request_ct,
+            approver=user,
+            action__in=['approved', 'rejected']
+        ).values_list('approval_instance__object_id', flat=True).distinct()
+        
+        # Get all payment requests where user has approval history
+        # No status filter - show all requests user has acted on
+        queryset = PaymentRequest.objects.filter(id__in=request_ids)
+        
+        # Note: We don't apply department filter here because if a user has approved/rejected
+        # a request, they should be able to see it in their history regardless of department.
+        
+        # Apply expansions
+        if is_expanded(request, 'creator'):
+            queryset = queryset.select_related('creator')
+        if is_expanded(request, 'supplier'):
+            queryset = queryset.select_related('supplier')
+        if is_expanded(request, 'workflow'):
+            queryset = queryset.select_related('workflow')
+        
+        # Apply filterset if provided
+        filterset = self.filterset_class(request.query_params, queryset=queryset, request=request)
+        queryset = filterset.qs if filterset else queryset
+        
+        # Apply pagination
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+        
+        serializer = self.get_serializer(queryset, many=True)
+        return Response(serializer.data)
+    
+    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    def submit_for_approval(self, request, pk=None):
+        """Submit payment request for approval"""
+        payment_request = self.get_object()
+        
+        try:
+            payment_request.submit_for_approval(request.user)
+            payment_request.save()
+            return Response({
+                'message': 'Demande de paiement soumise pour approbation',
+                'status': 'success'
+            })
+        except Exception as e:
+            return Response({
+                'error': str(e),
+                'status': 'error'
+            }, status=status.HTTP_400_BAD_REQUEST)
+    
+    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    def return_to_draft(self, request, pk=None):
+        """Return payment request to draft for editing"""
+        payment_request = self.get_object()
+        
+        try:
+            payment_request.return_to_draft(request.user)
+            payment_request.save()
+            return Response({
+                'message': 'Demande de paiement retournée au brouillon',
+                'status': 'success'
+            })
+        except Exception as e:
+            return Response({
+                'error': str(e),
+                'status': 'error'
+            }, status=status.HTTP_400_BAD_REQUEST)
+    
+    @action(detail=True, methods=['get'], permission_classes=[IsAuthenticated])
+    def approval_status(self, request, pk=None):
+        """Get approval status and history with all workflow steps"""
+        payment_request = self.get_object()
+        approval_instance = payment_request.get_approval_instance()
+        
+        if not approval_instance:
+            return Response({
+                'status': payment_request.status,
+                'approval_instance': None,
+                'can_approve': False,
+                'all_steps': []
+            })
+        
+        current_step = approval_instance.get_current_step()
+        current_approver = current_step.get_approver_for_document(payment_request) if current_step else None
+        can_approve = current_approver == request.user
+        
+        from apps.workflow.serializers import ApprovalInstanceSerializer
+        approval_serializer = ApprovalInstanceSerializer(approval_instance)
+        
+        all_steps = approval_instance.get_all_steps()
+        
+        from apps.workflow.models import ApprovalHistory
+        history_items = ApprovalHistory.objects.filter(
+            approval_instance=approval_instance
+        ).select_related('step', 'approver').order_by('step__sequence', '-action_date')
+        
+        step_history_map = {}
+        for history in history_items:
+            step_id = history.step.id
+            if step_id not in step_history_map:
+                step_history_map[step_id] = history
+        
+        steps_status = []
+        for step in all_steps:
+            history = step_history_map.get(step.id)
+            approver = step.get_approver_for_document(payment_request)
+            
+            if history:
+                if history.action == 'approved':
+                    status = 'approved'
+                elif history.action == 'rejected':
+                    status = 'rejected'
+                else:
+                    status = 'pending'
+            else:
+                if step.sequence <= approval_instance.current_step_sequence:
+                    status = 'pending'
+                else:
+                    status = 'not_started'
+            
+            steps_status.append({
+                'id': step.id,
+                'sequence': step.sequence,
+                'name': step.name,
+                'status': status,
+                'approver': {
+                    'id': approver.id if approver else None,
+                    'username': approver.username if approver else None,
+                    'full_name': approver.get_full_name() if approver and hasattr(approver, 'get_full_name') else (approver.username if approver else None),
+                } if approver else None,
+                'action_date': history.action_date.isoformat() if history and history.action_date else None,
+                'notes': history.notes if history else None,
+            })
+        
+        return Response({
+            'status': payment_request.status,
+            'approval_instance': approval_serializer.data,
+            'current_step': {
+                'id': current_step.id if current_step else None,
+                'name': current_step.name if current_step else None,
+                'approver': current_approver.id if current_approver else None,
+            },
+            'can_approve': can_approve and not approval_instance.is_complete and not approval_instance.is_rejected,
+            'all_steps': steps_status
+        })
+    
+    @action(detail=True, methods=['get'], permission_classes=[IsAuthenticated])
+    def print_pdf(self, request, pk=None):
+        """Generate and return PDF for payment request"""
+        payment_request = self.get_object()
+        attachments = payment_request.attachments.all().order_by('-uploaded_at')
+        invoice_attachments = attachments.filter(is_invoice=True)
+        
+        # Get company settings
+        company = CompanySettings.load()
+        logo_data_uri = getCompanyLogoUrl()
+        
+        # Calculate total amount from invoices
+        total_amount = payment_request.get_total_amount()
+        
+        # Convert amount to words
+        amount_in_words = decimalToText(float(total_amount))
+        
+        # Get signature template for payment request document type
+        signatures = []
+        try:
+            from apps.products.models import DocumentSignatureTemplate
+            template = DocumentSignatureTemplate.objects.filter(
+                document_type='payment_request',
+                active=True
+            ).first()
+            
+            if template:
+                signatures = [
+                    {'label': sig.label}
+                    for sig in template.get_signatures_ordered()
+                ]
+        except Exception:
+            pass  # If error, continue without signatures
+        
+        # Get department from creator
+        department = None
+        if payment_request.creator and hasattr(payment_request.creator, 'department'):
+            department = payment_request.creator.department
+        
+        # Prepare context
+        context = {
+            'payment_request': payment_request,
+            'attachments': attachments,
+            'invoice_attachments': invoice_attachments,
+            'company': company,
+            'logo_data_uri': logo_data_uri,
+            'supplier': payment_request.supplier,
+            'creator': payment_request.creator,
+            'department': department,
+            'total_amount': total_amount,
+            'amount_in_words': amount_in_words,
+            'signatures': signatures,
+        }
+        
+        # Render HTML template - use the new mandat template
+        html_string = render_to_string('purchase/payment_request_mandat_pdf.html', context)
+        
+        # Check if WeasyPrint is available
+        if not WEASYPRINT_AVAILABLE:
+            return Response({
+                'error': 'WeasyPrint is not installed. Please install it with: pip install weasyprint',
+                'status': 'error'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
+        # Generate PDF using weasyprint
+        try:
+            from django.conf import settings
+            pdf_file = BytesIO()
+            base_url = getattr(settings, 'BASE_DIR', None)
+            HTML(string=html_string, base_url=base_url).write_pdf(pdf_file)
+            pdf_file.seek(0)
+            
+            # Create response
+            response = HttpResponse(pdf_file.getvalue(), content_type='application/pdf')
+            filename = f'Demande_de_Paiement_{payment_request.request_number or payment_request.reference or "DRAFT"}.pdf'
+            response['Content-Disposition'] = f'inline; filename="{filename}"'
+            return response
+        except Exception as e:
+            return Response({
+                'error': f'Error generating PDF: {str(e)}',
+                'status': 'error'
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+
+class PaymentRequestAttachmentViewSet(viewsets.ModelViewSet):
+    """
+    API endpoint for PaymentRequestAttachment model
+    """
+    queryset = PaymentRequestAttachment.objects.all()
+    serializer_class = PaymentRequestAttachmentSerializer
+    permission_classes = [IsAuthenticated]
+    filterset_class = PaymentRequestAttachmentFilter
+    filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
+    search_fields = ['label', 'filename', 'invoice_number']
+    ordering_fields = ['id', 'uploaded_at']
+    ordering = ['-uploaded_at']
+
+    def get_queryset(self):
+        queryset = PaymentRequestAttachment.objects.all()
+        
+        # Filter by payment_request if provided
+        payment_request_id = self.request.query_params.get('payment_request', None)
+        if payment_request_id:
+            queryset = queryset.filter(payment_request_id=payment_request_id)
+        
+        if is_expanded(self.request, 'payment_request'):
+            queryset = queryset.select_related('payment_request') 
+        if is_expanded(self.request, 'uploaded_by'):
+            queryset = queryset.select_related('uploaded_by') 
+
+        return queryset
+

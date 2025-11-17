@@ -67,7 +67,7 @@ class PurchaseRequest(ConcurrentTransitionMixin, models.Model):
     )
     
     # Metadata
-    title = models.CharField(max_length=200, verbose_name=_("Titre"))
+    title = models.CharField(max_length=200, blank=True, null=True, verbose_name=_("Titre"))
     description = models.TextField(blank=True, null=True)
     notes = models.TextField(blank=True, null=True)
     
@@ -111,7 +111,8 @@ class PurchaseRequest(ConcurrentTransitionMixin, models.Model):
         ]
 
     def __str__(self):
-        return f"{self.request_number or self.reference or 'DRAFT'} - {self.title}"
+        title_str = self.title or 'Sans titre'
+        return f"{self.request_number or self.reference or 'DRAFT'} - {title_str}"
 
     def save(self, *args, **kwargs):
         if not self.department_id and self.creator_id:
@@ -502,7 +503,7 @@ class PurchaseOrder(ConcurrentTransitionMixin, models.Model):
     status = FSMField(default='draft', choices=STATUS_CHOICES, protected=True)
     
     # Metadata
-    title = models.CharField(max_length=200, verbose_name=_("Titre"))
+    title = models.CharField(max_length=200, blank=True, null=True, verbose_name=_("Titre"))
     description = models.TextField(blank=True, null=True)
     notes = models.TextField(blank=True, null=True)
     
@@ -537,7 +538,8 @@ class PurchaseOrder(ConcurrentTransitionMixin, models.Model):
         ]
 
     def __str__(self):
-        return f"{self.order_number or self.reference or 'DRAFT'} - {self.title}"
+        title_str = self.title or 'Sans titre'
+        return f"{self.order_number or self.reference or 'DRAFT'} - {title_str}"
 
     def save(self, *args, **kwargs):
         if not self.department_id and self.creator_id:
@@ -1196,3 +1198,360 @@ class DeliveryNote(models.Model):
 
     def __str__(self):
         return f"{self.order.order_number or 'DRAFT'} - {self.note_number or 'N/A'} - {self.delivery_date}"
+
+
+class PaymentRequest(ConcurrentTransitionMixin, models.Model):
+    """Demande de Paiement - Payment Request"""
+    STATUS_CHOICES = [
+        ('draft', _('Brouillon')),
+        ('in_approval', _('En approbation')),
+        ('approved', _('Approuvé')),
+        ('rejected', _('Rejeté')),
+    ]
+
+    MODE_REGLEMENT_CHOICES = [
+        ('cheque', _('Chèque')),
+        ('virement', _('Virement bancaire')),
+        ('espece', _('Espèce')),
+        ('carte', _('Carte bancaire')),
+        ('autre', _('Autre')),
+    ]
+
+    # Identifiers
+    reference = models.CharField(max_length=100, unique=True, blank=True, null=True)
+    request_number = models.CharField(
+        max_length=100, 
+        unique=True, 
+        blank=True, 
+        null=True,
+        verbose_name=_("Numéro de demande")
+    )
+    
+    # Relationships
+    creator = models.ForeignKey(
+        settings.AUTH_USER_MODEL, 
+        on_delete=models.PROTECT, 
+        related_name='created_payment_requests',
+        verbose_name=_("Créateur")
+    )
+    supplier = models.ForeignKey(
+        Supplier,
+        on_delete=models.PROTECT,
+        related_name='payment_requests',
+        verbose_name=_("Fournisseur")
+    )
+    workflow = models.ForeignKey(
+        WorkflowTemplate,
+        on_delete=models.PROTECT,
+        related_name='payment_requests',
+        null=True,
+        blank=True
+    )
+    
+    # Status
+    status = FSMField(default='draft', choices=STATUS_CHOICES, protected=True)
+    
+    # Fields
+    date = models.DateField(verbose_name=_("Date"))
+    mode_de_reglement = models.CharField(
+        max_length=50,
+        choices=MODE_REGLEMENT_CHOICES,
+        verbose_name=_("Mode de règlement")
+    )
+    notes = models.TextField(blank=True, null=True, verbose_name=_("Notes"))
+    
+    # Timestamps
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    rejected_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("Demande de paiement")
+        verbose_name_plural = _("Demandes de paiement")
+        ordering = ['-created_at']
+        permissions = [
+            ("can_approve_payment_request", "Can approve payment request"),
+            ("can_force_edit_payment_request", "Can force edit locked payment request"),
+        ]
+
+    def __str__(self):
+        return f"{self.request_number or self.reference or 'DRAFT'} - {self.supplier.name if self.supplier else 'N/A'}"
+
+    def save(self, *args, **kwargs):
+        # Automatically assign active workflow if not set
+        if not self.workflow_id:
+            self.workflow = WorkflowTemplate.objects.filter(
+                document_type='payment_request',
+                active=True
+            ).first()
+        
+        # Generate reference for draft status
+        if not self.reference and self.status == 'draft':
+            self.reference = self._generate_reference()
+            
+        super().save(*args, **kwargs)
+
+    def _generate_reference(self):
+        """Generate unique reference number for draft"""
+        return f'DP-DRAFT-{uuid.uuid4().hex[:8].upper()}'
+    
+    def _generate_request_number(self):
+        """Generate unique request number with department format: DP-{DEPARTMENT_SHORTCUT}-{YEAR}-{SEQUENCE}"""
+        from django.utils import timezone
+        
+        # Get department from creator
+        if not self.creator:
+            raise ValidationError(_("Le créateur est requis pour générer le numéro de demande"))
+        
+        if not self.creator.department:
+            raise ValidationError(_("Le créateur doit avoir un département assigné pour générer le numéro de demande"))
+        
+        if not self.creator.department.shortcut:
+            raise ValidationError(_("Le département du créateur doit avoir un raccourci pour générer le numéro de demande"))
+        
+        year = timezone.now().year
+        dept_shortcut = self.creator.department.shortcut.upper()
+        prefix = f'DP-{dept_shortcut}-{year}'
+        
+        # Count existing requests for this department and year
+        count = PaymentRequest.objects.filter(
+            request_number__startswith=prefix
+        ).exclude(request_number__isnull=True).exclude(request_number='').count() + 1
+        
+        return f'{prefix}-{count:04d}'
+
+    def get_total_amount(self):
+        """Calculate total amount from invoice attachments"""
+        return self.attachments.filter(is_invoice=True).aggregate(
+            total=Sum('total')
+        )['total'] or Decimal('0')
+
+    def validate_invoices(self):
+        """Validate that at least one invoice attachment exists"""
+        invoice_count = self.attachments.filter(is_invoice=True).count()
+        if invoice_count == 0:
+            raise ValidationError(
+                _("Au moins une facture est requise pour la demande de paiement")
+            )
+        return True
+
+    def check_required_documents(self):
+        """Check if all required documents for payment requests are attached"""
+        from apps.products.models import DocumentType
+        
+        # Get all document types that are required for payment requests
+        required_doc_types = DocumentType.objects.filter(
+            is_required_in_paiement_request=True
+        )
+        
+        if not required_doc_types.exists():
+            # No required documents configured, so validation passes
+            return True
+        
+        # Get attached document type IDs
+        attached_doc_type_ids = set(
+            self.attachments.filter(document_type__isnull=False)
+            .values_list('document_type_id', flat=True)
+        )
+        
+        # Check if all required document types are attached
+        required_doc_type_ids = set(required_doc_types.values_list('id', flat=True))
+        missing_doc_types = required_doc_type_ids - attached_doc_type_ids
+        
+        if missing_doc_types:
+            missing_names = list(
+                DocumentType.objects.filter(id__in=missing_doc_types)
+                .values_list('name', flat=True)
+            )
+            raise ValidationError(
+                _("Les documents suivants sont requis mais manquants: %(documents)s") % {
+                    'documents': ', '.join(missing_names)
+                }
+            )
+        
+        return True
+
+    def can_edit(self, user):
+        """Check if user can edit this request"""
+        if user.has_perm('purchase.can_force_edit_payment_request'):
+            return True
+        
+        if self.status == 'draft' and user == self.creator:
+            return True
+        
+        return False
+
+    def get_approval_instance(self):
+        """Get current approval instance"""
+        from django.contrib.contenttypes.models import ContentType
+        ct = ContentType.objects.get_for_model(self)
+        
+        return ApprovalInstance.objects.filter(
+            content_type=ct,
+            object_id=self.id
+        ).order_by('-created_at').first()
+
+    # =============== FSM Transitions ===============
+    
+    @transition(field=status, source='draft', target='in_approval')
+    def submit_for_approval(self, user):
+        """Submit request for approval workflow"""
+        from django.utils import timezone
+        
+        # Validate that at least one invoice exists
+        self.validate_invoices()
+        
+        # Validate that all required documents are attached
+        self.check_required_documents()
+        
+        if not self.workflow:
+            self.workflow = WorkflowTemplate.objects.filter(
+                document_type='payment_request',
+                active=True
+            ).first()
+            
+            if not self.workflow:
+                raise ValidationError(
+                    _("Aucun workflow actif trouvé pour les demandes de paiement")
+                )
+        
+        # Note: request_number will be generated after the first approval
+        self.submitted_at = timezone.now()
+        self._create_approval_instance()
+
+    @transition(field=status, source='in_approval', target='approved')
+    def mark_approved(self, approver):
+        """Mark as fully approved (called by workflow engine)"""
+        from django.utils import timezone
+        self.approved_at = timezone.now()
+
+    @transition(field=status, source='in_approval', target='rejected')
+    def mark_rejected(self, approver, reason):
+        """Mark as rejected"""
+        from django.utils import timezone
+        self.rejected_at = timezone.now()
+
+    @transition(field=status, source=['rejected', 'in_approval'], target='draft')
+    def return_to_draft(self, user):
+        """Return to draft for editing"""
+        if user != self.creator:
+            raise ValidationError(
+                _("Seul le créateur peut retourner à l'état brouillon")
+            )
+        
+        self.submitted_at = None
+        self.rejected_at = None
+
+    def _create_approval_instance(self):
+        """Create approval instance when submitted"""
+        approval_instance = ApprovalInstance.objects.create(
+            content_object=self,
+            workflow=self.workflow,
+            current_step_sequence=0
+        )
+        
+        approval_instance.advance_to_next_step()
+        return approval_instance
+
+
+class PaymentRequestAttachment(models.Model):
+    """Document attachments for payment requests"""
+    payment_request = models.ForeignKey(
+        PaymentRequest, 
+        on_delete=models.CASCADE, 
+        related_name='attachments'
+    )
+    document_type = models.ForeignKey(
+        DocumentType,
+        on_delete=models.PROTECT,
+        related_name='payment_request_attachments',
+        verbose_name=_("Type de document"),
+        null=True,
+        blank=True
+    )
+    label = models.CharField(
+        max_length=255,
+        verbose_name=_("Libellé"),
+        help_text=_("Libellé personnalisé (si le type de document n'est pas sélectionné)")
+    )
+    is_invoice = models.BooleanField(
+        default=False,
+        verbose_name=_("Est une facture")
+    )
+    file = models.FileField(
+        upload_to='payment_requests/%Y/%m/', 
+        verbose_name=_("Fichier")
+    )
+    filename = models.CharField(max_length=255)
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, 
+        on_delete=models.PROTECT,
+        related_name='uploaded_payment_attachments'
+    )
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+    notes = models.TextField(blank=True, null=True)
+    
+    # Invoice-specific fields (only used if is_invoice=True)
+    invoice_number = models.CharField(
+        max_length=100,
+        blank=True,
+        null=True,
+        verbose_name=_("Numéro de facture")
+    )
+    invoice_date = models.DateField(
+        blank=True,
+        null=True,
+        verbose_name=_("Date de facture")
+    )
+    total = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        blank=True,
+        null=True,
+        verbose_name=_("Total")
+    )
+    object = models.TextField(
+        blank=True,
+        null=True,
+        verbose_name=_("Objet")
+    )
+
+    class Meta:
+        verbose_name = _("Pièce jointe")
+        verbose_name_plural = _("Pièces jointes")
+        ordering = ['-uploaded_at']
+
+    def __str__(self):
+        return f"{self.payment_request} - {self.label}"
+
+    def clean(self):
+        """Validate that invoice fields are provided when is_invoice=True"""
+        # If document_type is set and it's marked as invoice, set is_invoice
+        if self.document_type and self.document_type.is_invoice:
+            self.is_invoice = True
+        
+        if self.is_invoice:
+            if not self.invoice_number:
+                raise ValidationError({
+                    'invoice_number': _("Le numéro de facture est requis pour les factures")
+                })
+            if not self.invoice_date:
+                raise ValidationError({
+                    'invoice_date': _("La date de facture est requise pour les factures")
+                })
+            if not self.total:
+                raise ValidationError({
+                    'total': _("Le total est requis pour les factures")
+                })
+        
+        # If document_type is set, use its name as label if label is empty
+        if self.document_type and not self.label:
+            self.label = self.document_type.name
+
+    def save(self, *args, **kwargs):
+        if not self.filename:
+            self.filename = self.file.name if self.file else ''
+        self.full_clean()
+        super().save(*args, **kwargs)

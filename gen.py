@@ -14,7 +14,7 @@ from datetime import datetime
 
 def setup_django():
     """Configure Django environment."""
-    os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'src.settings')
+    os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'src.settings.development')
     try:
         django.setup()
     except Exception as e:

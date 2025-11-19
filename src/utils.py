@@ -33,7 +33,9 @@ try:
 except ImportError:
     CSS_AVAILABLE = False
     CSS = None
-from src.settings import BASE_DIR
+from django.conf import settings
+from pathlib import Path
+BASE_DIR = settings.BASE_DIR if hasattr(settings, 'BASE_DIR') else Path(__file__).resolve().parent.parent
 from django.http import HttpResponse
 import platform
 import tempfile

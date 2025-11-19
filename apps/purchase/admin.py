@@ -4,7 +4,8 @@ from django.contrib import messages
 from .models import (
     PurchaseRequest, PurchaseRequestLine, RequestAttachment,
     PurchaseOrder, PurchaseOrderLine, OrderAttachment,
-    DeliveryConfirmation, DeliveryNote
+    DeliveryConfirmation, DeliveryNote,
+    PaymentRequest, PaymentRequestAttachment
 )
 
 
@@ -460,4 +461,78 @@ class DeliveryNoteAdmin(admin.ModelAdmin):
     def save_model(self, request, obj, form, change):
         if not change:  # Only set on creation
             obj.created_by = request.user
+        super().save_model(request, obj, form, change)
+
+
+# =============== Payment Request Admin ===============
+
+@admin.register(PaymentRequest)
+class PaymentRequestAdmin(admin.ModelAdmin):
+    list_display = ['id', 'request_number', 'reference', 'supplier', 'date', 
+                    'mode_de_reglement', 'status', 'creator', 'created_at']
+    list_filter = ['status', 'mode_de_reglement', 'date', 'created_at']
+    search_fields = ['reference', 'request_number', 'supplier__name', 
+                     'creator__username', 'notes']
+    readonly_fields = ['reference', 'request_number', 'creator', 'created_at', 
+                      'updated_at', 'submitted_at', 'approved_at', 'rejected_at']
+    ordering = ['-created_at']
+    
+    fieldsets = (
+        ('Informations Générales', {
+            'fields': ('reference', 'request_number', 'supplier', 'date', 
+                      'mode_de_reglement', 'status')
+        }),
+        ('Workflow', {
+            'fields': ('workflow',),
+        }),
+        ('Notes', {
+            'fields': ('notes',),
+            'classes': ('collapse',)
+        }),
+        ('Dates', {
+            'fields': ('created_at', 'updated_at', 'submitted_at', 
+                     'approved_at', 'rejected_at'),
+            'classes': ('collapse',)
+        }),
+    )
+    
+    def save_model(self, request, obj, form, change):
+        if not change:  # Only set on creation
+            obj.creator = request.user
+        super().save_model(request, obj, form, change)
+
+
+# =============== Payment Request Attachment Admin ===============
+
+@admin.register(PaymentRequestAttachment)
+class PaymentRequestAttachmentAdmin(admin.ModelAdmin):
+    list_display = ['id', 'payment_request', 'document_type', 'label', 'is_invoice', 
+                    'invoice_number', 'invoice_date', 'total', 'uploaded_by', 'uploaded_at']
+    list_filter = ['is_invoice', 'document_type', 'uploaded_at']
+    search_fields = ['payment_request__reference', 'payment_request__request_number',
+                     'label', 'filename', 'invoice_number', 'uploaded_by__username',
+                     'document_type__name']
+    readonly_fields = ['uploaded_by', 'uploaded_at', 'filename']
+    ordering = ['-uploaded_at']
+    
+    fieldsets = (
+        ('Informations Générales', {
+            'fields': ('payment_request', 'document_type', 'label', 'is_invoice', 'file', 'filename')
+        }),
+        ('Informations Facture', {
+            'fields': ('invoice_number', 'invoice_date', 'total', 'object'),
+            'description': 'Remplir uniquement si is_invoice est True'
+        }),
+        ('Métadonnées', {
+            'fields': ('uploaded_by', 'uploaded_at')
+        }),
+        ('Notes', {
+            'fields': ('notes',),
+            'classes': ('collapse',)
+        }),
+    )
+    
+    def save_model(self, request, obj, form, change):
+        if not change:  # Only set on creation
+            obj.uploaded_by = request.user
         super().save_model(request, obj, form, change)

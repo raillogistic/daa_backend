@@ -7,6 +7,16 @@ class DocumentType(models.Model):
     name = models.CharField(max_length=200, verbose_name=_("Type de document"))
     code = models.CharField(max_length=50, unique=True,null=True, blank=True)
     description = models.TextField(blank=True, null=True)
+    is_invoice = models.BooleanField(
+        default=False,
+        verbose_name=_("Est une facture"),
+        help_text=_("Cocher si ce type de document est une facture")
+    )
+    is_required_in_paiement_request = models.BooleanField(
+        default=False,
+        verbose_name=_("Requis pour les demandes de paiement"),
+        help_text=_("Cocher si ce document est requis pour soumettre une demande de paiement")
+    )
 
     class Meta:
         app_label = 'products'
@@ -270,6 +280,7 @@ class DocumentSignatureTemplate(models.Model):
     DOCUMENT_TYPE_CHOICES = [
         ('purchase_request', _('Demande d\'Achat')),
         ('purchase_order', _('Bon de Commande')),
+        ('payment_request', _('Demande de Paiement')),
     ]
     
     document_type = models.CharField(

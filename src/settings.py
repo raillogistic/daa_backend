@@ -26,19 +26,25 @@ CSRF_TRUSTED_ORIGINS = [
     'http://localhost:5173',
     'http://localhost:5174',
     'http://localhost:4173',
-    'http://localhost:8080'
-    'http://localhost:8888'
+    'http://localhost:8080',
+    'http://localhost:8888',
+    'http://192.168.1.3',
+    'http://192.168.1.3:8000',
 ]
 
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173", 
     "http://localhost:5174", 
     "http://localhost:4173",
-    "http://localhost:8080"
-    "http://localhost:8888"
+    "http://localhost:8080",
+    "http://localhost:8888",
+    "http://192.168.1.3",
+    "http://192.168.1.3:8000",
 ]
 
-CORS_ALLOW_ALL_ORIGINS = True 
+# Note: CORS_ALLOW_ALL_ORIGINS cannot be True when CORS_ALLOW_CREDENTIALS is True
+# We must explicitly list allowed origins when using credentials
+CORS_ALLOW_ALL_ORIGINS = False 
 
 USE_X_FORWARDED_HOST = True
 USE_X_FORWARDED_PORT = True
@@ -221,6 +227,8 @@ CORS_ALLOWED_ORIGINS = [
     "http://127.0.0.1:5175",  # Alternative for localhost
     "http://198.168.1.4",
     "http://41.111.138.26",
+    "http://192.168.1.3",
+    "http://192.168.1.3:8000",
 ]
 
 CORS_ALLOW_CREDENTIALS = True
@@ -251,6 +259,8 @@ CSRF_TRUSTED_ORIGINS = [
     "http://127.0.0.1:5173",
     "http://198.168.1.4",
     "http://41.111.138.26",
+    "http://192.168.1.3",
+    "http://192.168.1.3:8000",
 ]
 
 CSRF_USE_SESSIONS = False

@@ -7,10 +7,20 @@ from .models import (
 
 @admin.register(DocumentType)
 class DocumentTypeAdmin(admin.ModelAdmin):
-    list_display = ['name', 'code']
-    list_filter = []
+    list_display = ['name', 'code', 'is_invoice', 'is_required_in_paiement_request']
+    list_filter = ['is_invoice', 'is_required_in_paiement_request']
     search_fields = ['name', 'code']
     ordering = ['name']
+    
+    fieldsets = (
+        ('Informations Générales', {
+            'fields': ('name', 'code', 'description')
+        }),
+        ('Configuration pour Demandes de Paiement', {
+            'fields': ('is_invoice', 'is_required_in_paiement_request'),
+            'description': 'Configuration spécifique pour les demandes de paiement'
+        }),
+    )
 
 
 class CategoryDocumentInline(admin.TabularInline):

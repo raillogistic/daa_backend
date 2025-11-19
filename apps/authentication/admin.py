@@ -24,12 +24,8 @@ AVAILABLE_PAGES = [
         'name': 'Bon de commande',
     },
     {
-        'path': '/purchase-orders-approvals',
-        'name': 'Approbations de commandes',
-    },
-    {
-        'path': '/purchase-requests-approvals',
-        'name': "Approbations demande d'achat",
+        'path': '/payment-requests',
+        'name': "Demande de paiement",
     },
     {
         'path': '/workflow',

@@ -20,6 +20,7 @@ class WorkflowTemplate(models.Model):
     DOCUMENT_TYPE_CHOICES = [
         ('purchase_request', _('Demande d\'Achat')),
         ('purchase_order', _('Bon de Commande')),
+        ('payment_request', _('Demande de Paiement')),
     ]
     
     name = models.CharField(max_length=200, verbose_name=_("Nom du workflow"))

@@ -149,30 +149,91 @@ class PurchaseNotificationService:
     """Purchase-specific notification helpers"""
     
     @staticmethod
+    def get_document_type_name(class_name):
+        """Get French name for document class"""
+        translations = {
+            'PurchaseRequest': "Demande d'achat",
+            'PurchaseOrder': "Bon de commande",
+            'PaymentRequest': "Demande de paiement",
+        }
+        return translations.get(class_name, class_name)
+    
+    @staticmethod
+    def get_document_title(document):
+        """Get document title, handling PaymentRequest which doesn't have title field"""
+        doc_title = getattr(document, 'title', None)
+        if not doc_title and hasattr(document, 'supplier'):
+            doc_title = f"Demande de paiement - {document.supplier.name if document.supplier else 'N/A'}"
+        return doc_title or getattr(document, 'reference', 'N/A')
+    
+    @staticmethod
+    def get_document_department(document):
+        """Get document department, handling PaymentRequest which uses creator.department"""
+        doc_department = getattr(document, 'department', None)
+        if not doc_department and hasattr(document, 'creator') and document.creator:
+            doc_department = getattr(document.creator, 'department', None)
+        return doc_department
+    
+    @staticmethod
+    def get_document_reference(document):
+        """Get document reference, preferring document number (request_number/order_number) over reference"""
+        # Try to get document number first (preferred)
+        doc_number = (
+            getattr(document, 'request_number', None) or
+            getattr(document, 'order_number', None) or
+            None
+        )
+        # Fall back to reference if no document number
+        doc_ref = getattr(document, 'reference', 'N/A')
+        return doc_number or doc_ref
+    
+    @staticmethod
     def notify_approval_request(document, step, approver):
         """Notify approver of approval request and stakeholders at every step"""
         doc_type = document.__class__.__name__
-        doc_ref = getattr(document, 'reference', 'N/A')
+        doc_type_name = PurchaseNotificationService.get_document_type_name(doc_type)
+        doc_ref = PurchaseNotificationService.get_document_reference(document)
         
         # Determine document type for template lookup
-        document_type = 'purchase_request' if doc_type == 'PurchaseRequest' else 'purchase_order'
+        if doc_type == 'PurchaseRequest':
+            document_type = 'purchase_request'
+        elif doc_type == 'PurchaseOrder':
+            document_type = 'purchase_order'
+        elif doc_type == 'PaymentRequest':
+            document_type = 'payment_request'
+        else:
+            document_type = 'purchase_request'  # Default fallback
         
         # Try to get template
         template = NotificationTemplate.get_active_template(document_type, 'approval_request')
         
         # Prepare context for template
+        doc_title = PurchaseNotificationService.get_document_title(document)
+        doc_department = PurchaseNotificationService.get_document_department(document)
+        
+        # Determine URL based on document type
+        if document_type == 'purchase_request':
+            doc_url = f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/purchase-requests/{document.id}"
+        elif document_type == 'purchase_order':
+            doc_url = f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/purchase-orders/{document.id}"
+        elif document_type == 'payment_request':
+            doc_url = f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/payment-requests/{document.id}"
+        else:
+            doc_url = f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/purchase-requests/{document.id}"
+        
         context = {
             'approver_name': approver.get_full_name(),
             'approver_email': approver.email,
-            'document_reference': doc_ref,
+            'document_reference': doc_ref,  # This now uses document number if available
             'order_number': getattr(document, 'order_number', ''),
-            'document_title': document.title,
+            'request_number': getattr(document, 'request_number', ''),
+            'document_title': doc_title,
             'creator_name': document.creator.get_full_name(),
             'creator_email': document.creator.email,
-            'department_name': document.department.name,
+            'department_name': doc_department.name if doc_department else 'N/A',
             'supplier_name': getattr(document, 'supplier', None) and document.supplier.name or '',
             'step_name': step.name,
-            'document_url': f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/purchase-requests/{document.id}" if document_type == 'purchase_request' else f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/purchase-orders/{document.id}",
+            'document_url': doc_url,
         }
         
         # Use template if available, otherwise use default
@@ -182,15 +243,18 @@ class PurchaseNotificationService:
             email_body = rendered['body']
         else:
             # Fallback to default
-            email_subject = f"[Approbation Requise] {doc_type} {doc_ref}"
+            email_subject = f"[Approbation Requise] {doc_type_name} {doc_ref}"
+            doc_title = PurchaseNotificationService.get_document_title(document)
+            doc_department = PurchaseNotificationService.get_document_department(document)
+            
             email_body = f"""Bonjour {approver.get_full_name()},
 
-Une nouvelle {doc_type} nécessite votre approbation:
+Une nouvelle {doc_type_name} nécessite votre approbation:
 
 Référence: {doc_ref}
-Titre: {document.title}
+Titre: {doc_title}
 Créateur: {document.creator.get_full_name()}
-Département: {document.department.name}
+Département: {doc_department.name if doc_department else 'N/A'}
 Fournisseur: {getattr(document, 'supplier', None) and document.supplier.name or 'N/A'}
 
 Étape: {step.name}
@@ -202,13 +266,16 @@ Cordialement,
 Système de Gestion des Achats"""
         
         # Notify the approver (only when it's their turn)
-        title = f"Approbation requise: {doc_type} {doc_ref}"
+        title = f"Approbation requise: {doc_type_name} {doc_ref}"
+        doc_title = PurchaseNotificationService.get_document_title(document)
+        doc_department = PurchaseNotificationService.get_document_department(document)
+        
         message = (
             f"Une nouvelle demande nécessite votre approbation.\n\n"
             f"Référence: {doc_ref}\n"
-            f"Titre: {document.title}\n"
+            f"Titre: {doc_title}\n"
             f"Créateur: {document.creator.get_full_name()}\n"
-            f"Département: {document.department.name}\n"
+            f"Département: {doc_department.name if doc_department else 'N/A'}\n"
             f"Étape: {step.name}"
         )
         
@@ -236,20 +303,24 @@ Système de Gestion des Achats"""
         if document.creator and document.creator != approver:
             stakeholders.append(document.creator)
         
-        if document.department and document.department.manager:
-            if document.department.manager != approver and document.department.manager != document.creator:
-                stakeholders.append(document.department.manager)
+        doc_department = PurchaseNotificationService.get_document_department(document)
+        if doc_department and doc_department.manager:
+            if doc_department.manager != approver and doc_department.manager != document.creator:
+                stakeholders.append(doc_department.manager)
         
         if stakeholders:
             # Message for stakeholders (not the approver)
-            stakeholder_title = f"Mise à jour: {doc_type} {doc_ref}"
+            doc_title = PurchaseNotificationService.get_document_title(document)
+            doc_department = PurchaseNotificationService.get_document_department(document)
+            
+            stakeholder_title = f"Mise à jour: {doc_type_name} {doc_ref}"
             stakeholder_message = (
                 f"Une étape d'approbation est en cours.\n\n"
                 f"Référence: {doc_ref}\n"
-                f"Titre: {document.title}\n"
+                f"Titre: {doc_title}\n"
                 f"Étape actuelle: {step.name}\n"
                 f"Approbateur: {approver.get_full_name()}\n"
-                f"Département: {document.department.name}"
+                f"Département: {doc_department.name if doc_department else 'N/A'}"
             )
             
             stakeholder_email_body = f"""Bonjour,
@@ -267,7 +338,7 @@ Système de Gestion des Achats"""
                     user=stakeholder,
                     title=stakeholder_title,
                     message=stakeholder_message,
-                    subject=f"[Mise à jour] {doc_type} {doc_ref} - Étape: {step.name}",
+                    subject=f"[Mise à jour] {doc_type_name} {doc_ref} - Étape: {step.name}",
                     body=stakeholder_email_body,
                     related_object=document
                 )
@@ -278,25 +349,46 @@ Système de Gestion des Achats"""
     def notify_approval_complete(document, approval_instance):
         """Notify stakeholders of approval completion"""
         doc_type = document.__class__.__name__
-        doc_ref = getattr(document, 'order_number', None) or \
-                  getattr(document, 'reference', 'N/A')
+        doc_type_name = PurchaseNotificationService.get_document_type_name(doc_type)
+        doc_ref = PurchaseNotificationService.get_document_reference(document)
         
         # Determine document type for template lookup
-        document_type = 'purchase_request' if doc_type == 'PurchaseRequest' else 'purchase_order'
+        if doc_type == 'PurchaseRequest':
+            document_type = 'purchase_request'
+        elif doc_type == 'PurchaseOrder':
+            document_type = 'purchase_order'
+        elif doc_type == 'PaymentRequest':
+            document_type = 'payment_request'
+        else:
+            document_type = 'purchase_request'  # Default fallback
         
         # Try to get template
         template = NotificationTemplate.get_active_template(document_type, 'approval_complete')
         
         # Prepare context for template
+        doc_title = PurchaseNotificationService.get_document_title(document)
+        doc_department = PurchaseNotificationService.get_document_department(document)
+        
+        # Determine URL based on document type
+        if document_type == 'purchase_request':
+            doc_url = f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/purchase-requests/{document.id}"
+        elif document_type == 'purchase_order':
+            doc_url = f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/purchase-orders/{document.id}"
+        elif document_type == 'payment_request':
+            doc_url = f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/payment-requests/{document.id}"
+        else:
+            doc_url = f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/purchase-requests/{document.id}"
+        
         context = {
-            'document_reference': doc_ref,
+            'document_reference': doc_ref,  # This now uses document number if available
             'order_number': getattr(document, 'order_number', ''),
-            'document_title': document.title,
+            'request_number': getattr(document, 'request_number', ''),
+            'document_title': doc_title,
             'creator_name': document.creator.get_full_name(),
             'creator_email': document.creator.email,
-            'department_name': document.department.name,
+            'department_name': doc_department.name if doc_department else 'N/A',
             'supplier_name': getattr(document, 'supplier', None) and document.supplier.name or '',
-            'document_url': f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/purchase-requests/{document.id}" if document_type == 'purchase_request' else f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/purchase-orders/{document.id}",
+            'document_url': doc_url,
         }
         
         # Use template if available, otherwise use default
@@ -306,15 +398,18 @@ Système de Gestion des Achats"""
             email_body = rendered['body']
         else:
             # Fallback to default
-            email_subject = f"[Approuvée] {doc_type} {doc_ref}"
+            email_subject = f"[Approuvée] {doc_type_name} {doc_ref}"
+            doc_title = PurchaseNotificationService.get_document_title(document)
+            doc_department = PurchaseNotificationService.get_document_department(document)
+            
             email_body = f"""Bonjour,
 
-La {doc_type} suivante a été entièrement approuvée:
+La {doc_type_name} suivante a été entièrement approuvée:
 
 Référence: {doc_ref}
-Titre: {document.title}
+Titre: {doc_title}
 Créateur: {document.creator.get_full_name()}
-Département: {document.department.name}
+Département: {doc_department.name if doc_department else 'N/A'}
 Fournisseur: {getattr(document, 'supplier', None) and document.supplier.name or 'N/A'}
 
 Toutes les étapes d'approbation ont été complétées avec succès.
@@ -322,19 +417,29 @@ Toutes les étapes d'approbation ont été complétées avec succès.
 Cordialement,
 Système de Gestion des Achats"""
         
-        title = f"Approuvée: {doc_type} {doc_ref}"
+        title = f"Approuvée: {doc_type_name} {doc_ref}"
+        doc_title = PurchaseNotificationService.get_document_title(document)
+        
         message = (
             f"La demande a été entièrement approuvée.\n\n"
             f"Référence: {doc_ref}\n"
-            f"Titre: {document.title}\n"
-            f"Montant Total: {document.get_total_amount():.2f}"
+            f"Titre: {doc_title}\n"
         )
+        
+        # Add total amount if available
+        if hasattr(document, 'get_total_amount'):
+            try:
+                total = document.get_total_amount()
+                message += f"Montant Total: {total:.2f}"
+            except:
+                pass
         
         # Collect recipients
         recipients = [document.creator]
         
-        if document.department.manager:
-            recipients.append(document.department.manager)
+        doc_department = PurchaseNotificationService.get_document_department(document)
+        if doc_department and doc_department.manager:
+            recipients.append(doc_department.manager)
         
         recipients.extend(approval_instance.get_all_approvers())
         recipients = list(set(recipients))  # Remove duplicates
@@ -362,24 +467,46 @@ Système de Gestion des Achats"""
     def notify_rejection(document, approver, reason):
         """Notify creator and department manager of rejection"""
         doc_type = document.__class__.__name__
-        doc_ref = getattr(document, 'reference', 'N/A')
+        doc_type_name = PurchaseNotificationService.get_document_type_name(doc_type)
+        doc_ref = PurchaseNotificationService.get_document_reference(document)
         
         # Determine document type for template lookup
-        document_type = 'purchase_request' if doc_type == 'PurchaseRequest' else 'purchase_order'
+        if doc_type == 'PurchaseRequest':
+            document_type = 'purchase_request'
+        elif doc_type == 'PurchaseOrder':
+            document_type = 'purchase_order'
+        elif doc_type == 'PaymentRequest':
+            document_type = 'payment_request'
+        else:
+            document_type = 'purchase_request'  # Default fallback
         
         # Try to get template
         template = NotificationTemplate.get_active_template(document_type, 'rejection')
         
         # Prepare context for template
+        doc_title = PurchaseNotificationService.get_document_title(document)
+        doc_department = PurchaseNotificationService.get_document_department(document)
+        
+        # Determine URL based on document type
+        if document_type == 'purchase_request':
+            doc_url = f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/purchase-requests/{document.id}"
+        elif document_type == 'purchase_order':
+            doc_url = f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/purchase-orders/{document.id}"
+        elif document_type == 'payment_request':
+            doc_url = f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/payment-requests/{document.id}"
+        else:
+            doc_url = f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/purchase-requests/{document.id}"
+        
         context = {
-            'document_reference': doc_ref,
+            'document_reference': doc_ref,  # This now uses document number if available
             'order_number': getattr(document, 'order_number', ''),
-            'document_title': document.title,
+            'request_number': getattr(document, 'request_number', ''),
+            'document_title': doc_title,
             'creator_name': document.creator.get_full_name(),
             'creator_email': document.creator.email,
             'rejector_name': approver.get_full_name(),
             'rejection_reason': reason,
-            'document_url': f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/purchase-requests/{document.id}" if document_type == 'purchase_request' else f"{getattr(settings, 'FRONTEND_URL', 'http://localhost:5173')}/purchase-orders/{document.id}",
+            'document_url': doc_url,
         }
         
         # Use template if available, otherwise use default
@@ -389,13 +516,15 @@ Système de Gestion des Achats"""
             email_body = rendered['body']
         else:
             # Fallback to default
-            email_subject = f"[Rejetée] {doc_type} {doc_ref}"
+            email_subject = f"[Rejetée] {doc_type_name} {doc_ref}"
+            doc_title = PurchaseNotificationService.get_document_title(document)
+            
             email_body = f"""Bonjour {document.creator.get_full_name()},
 
-Votre {doc_type} a été rejetée:
+Votre {doc_type_name} a été rejetée:
 
 Référence: {doc_ref}
-Titre: {document.title}
+Titre: {doc_title}
 Rejetée par: {approver.get_full_name()}
 Raison: {reason}
 
@@ -404,7 +533,7 @@ Vous pouvez modifier et soumettre à nouveau votre demande.
 Cordialement,
 Système de Gestion des Achats"""
         
-        title = f"Rejetée: {doc_type} {doc_ref}"
+        title = f"Rejetée: {doc_type_name} {doc_ref}"
         message = (
             f"La demande a été rejetée.\n\n"
             f"Référence: {doc_ref}\n"
@@ -423,10 +552,11 @@ Système de Gestion des Achats"""
         )
         
         # Also notify department manager if they exist and are different from creator
-        if document.department and document.department.manager:
-            if document.department.manager != document.creator:
+        doc_department = PurchaseNotificationService.get_document_department(document)
+        if doc_department and doc_department.manager:
+            if doc_department.manager != document.creator:
                 NotificationService.notify_and_email(
-                    user=document.department.manager,
+                    user=doc_department.manager,
                     title=title,
                     message=message,
                     subject=email_subject,
@@ -440,9 +570,10 @@ Système de Gestion des Achats"""
     def notify_status_change(document, old_status, new_status):
         """Notify creator of status change"""
         doc_type = document.__class__.__name__
+        doc_type_name = PurchaseNotificationService.get_document_type_name(doc_type)
         doc_ref = getattr(document, 'reference', 'N/A')
         
-        title = f"Changement de statut: {doc_type} {doc_ref}"
+        title = f"Changement de statut: {doc_type_name} {doc_ref}"
         
         message = (
             f"Le statut de votre demande a changé.\n\n"

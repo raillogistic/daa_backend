@@ -13,9 +13,14 @@ from django.http import HttpResponse
 def csrf_view(request):
     return HttpResponse("CSRF cookie set")
 
+def health_check(request):
+    """Health check endpoint for Docker/Kubernetes"""
+    return HttpResponse("OK", status=200)
+
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('csrf/', csrf_view, name='csrf'),
+    path('api/health/', health_check, name='health'),
     path('auth/', include('apps.authentication.urls')),
     path('graphql/', csrf_exempt(GraphQLView.as_view(graphiql=True, schema=schema))),
     # Add REST API URLs

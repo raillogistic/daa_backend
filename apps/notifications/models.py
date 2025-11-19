@@ -4,6 +4,7 @@ from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
 from django.utils.translation import gettext_lazy as _
 from django.utils import timezone
+from django.db import transaction
 
 from django.conf import settings
 
@@ -92,13 +93,15 @@ class Notification(models.Model):
     @classmethod
     def mark_all_read_for_user(cls, user):
         """Mark all notifications as read for user"""
-        return cls.objects.filter(
-            recipient=user, 
-            is_read=False
-        ).update(
+        # Get count before update to return accurate number
+        queryset = cls.objects.filter(recipient=user, is_read=False)
+        count = queryset.count()
+        # Update all unread notifications for this user
+        queryset.update(
             is_read=True,
             read_at=timezone.now()
         )
+        return count
 
 
 class EmailLog(models.Model):
@@ -142,6 +145,7 @@ class NotificationTemplate(models.Model):
     DOCUMENT_TYPE_CHOICES = [
         ('purchase_request', _('Demande d\'Achat')),
         ('purchase_order', _('Bon de Commande')),
+        ('payment_request', _('Demande de Paiement')),
     ]
     
     NOTIFICATION_TYPE_CHOICES = [
@@ -180,7 +184,7 @@ class NotificationTemplate(models.Model):
     )
     
     active = models.BooleanField(
-        default=True,
+        default=False,
         verbose_name=_("Actif"),
         help_text=_("Seul le template actif sera utilisé pour ce type de document et notification")
     )
@@ -232,8 +236,30 @@ class NotificationTemplate(models.Model):
                       "Désactivez d'abord le template existant.")
                 )
     
+    @transaction.atomic
     def save(self, *args, **kwargs):
-        """Override save to call clean"""
+        """
+        Override save to ensure only one template is active per document_type and notification_type.
+        When a template is set as active, all other templates with the same
+        document_type and notification_type are automatically set to inactive.
+        """
+        # If this template is being set to active, deactivate all others
+        if self.active:
+            # Create a filter for other templates with the same document_type and notification_type
+            filter_kwargs = {
+                'document_type': self.document_type,
+                'notification_type': self.notification_type,
+                'active': True
+            }
+            
+            # Exclude this instance if it exists (has pk)
+            queryset = NotificationTemplate.objects.filter(**filter_kwargs)
+            if self.pk:
+                queryset = queryset.exclude(pk=self.pk)
+            
+            # Deactivate all other active templates with the same document_type and notification_type
+            queryset.update(active=False)
+        
         self.full_clean()
         super().save(*args, **kwargs)
     

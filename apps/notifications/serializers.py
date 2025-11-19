@@ -71,7 +71,7 @@ class NotificationTemplateSerializer(ModelPropertiesMixin):
         """Validate that only one active template exists per document_type and notification_type"""
         document_type = attrs.get('document_type') or (self.instance.document_type if self.instance else None)
         notification_type = attrs.get('notification_type') or (self.instance.notification_type if self.instance else None)
-        active = attrs.get('active', True)
+        active = attrs.get('active', False)
         
         if active and document_type and notification_type:
             existing = NotificationTemplate.objects.filter(

@@ -11,19 +11,8 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        # Update foreign key to point to DynamicStatus
-        migrations.AlterField(
-            model_name='purchaserequest',
-            name='completion_status',
-            field=models.ForeignKey(
-                blank=True,
-                help_text="Statut de complétion dynamique (uniquement pour les demandes validées)",
-                null=True,
-                on_delete=django.db.models.deletion.SET_NULL,
-                related_name='purchase_requests',
-                to='references.dynamicstatus',
-                verbose_name='Statut de complétion'
-            ),
-        ),
+        # This migration is now redundant since 0006 already references DynamicStatus
+        # But we keep it for migration history consistency
+        # No operation needed - field already points to DynamicStatus
     ]
 

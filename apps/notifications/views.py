@@ -15,6 +15,7 @@ from rest_framework.filters import SearchFilter, OrderingFilter
 from rest_framework.response import Response
 from rest_framework.decorators import action
 from rest_flex_fields import is_expanded
+from django.db import transaction
 
 
 
@@ -131,6 +132,25 @@ class NotificationTemplateViewSet(viewsets.ModelViewSet):
         context = super().get_serializer_context()
         context['request'] = self.request
         return context
+    
+    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    def set_active(self, request, pk=None):
+        """Set notification template as active (deactivates other templates with same document_type and notification_type)"""
+        instance = self.get_object()
+        
+        try:
+            with transaction.atomic():
+                instance.active = True
+                instance.save()  # This will trigger the save() logic to deactivate others
+            return Response({
+                'message': 'Template défini comme actif avec succès',
+                'status': 'success'
+            })
+        except Exception as e:
+            return Response({
+                'error': f'Erreur lors de l\'activation: {str(e)}',
+                'status': 'error'
+            }, status=status.HTTP_400_BAD_REQUEST)
     
     @action(detail=False, methods=['get'], permission_classes=[IsAuthenticated])
     def available_variables(self, request):

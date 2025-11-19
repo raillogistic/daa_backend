@@ -6,7 +6,8 @@ import django.db.models.deletion
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('references', '0002_securitystatus'),
+        # Depend on the migration that creates DynamicStatus (after SecurityStatus was renamed)
+        ('references', '0003_rename_securitystatus_to_dynamicstatus_and_remove_fields'),
         ('purchase', '0005_remove_purchaseorder_purchase_request_and_more'),
     ]
 
@@ -16,11 +17,11 @@ class Migration(migrations.Migration):
             name='completion_status',
             field=models.ForeignKey(
                 blank=True,
-                help_text="Statut de complétion de sécurité (uniquement pour les demandes validées)",
+                help_text="Statut de complétion dynamique (uniquement pour les demandes validées)",
                 null=True,
                 on_delete=django.db.models.deletion.SET_NULL,
                 related_name='purchase_requests',
-                to='references.securitystatus',
+                to='references.dynamicstatus',
                 verbose_name='Statut de complétion'
             ),
         ),

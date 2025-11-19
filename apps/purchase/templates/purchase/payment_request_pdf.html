@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Demande de Paiement - {{ payment_request.request_number|default:payment_request.reference }}</title>
+    <style>
+        @page {
+            size: A4;
+            margin-top: 6.8cm;
+            margin-bottom: 3cm;
+            margin-left: 1.27cm;
+            margin-right: 1.27cm;
+            border-bottom: 1px solid black;
+
+            @top-left {
+                content: element(header);
+                repeat: page;
+                width: 100%;
+                vertical-align: top;
+            }
+
+            @bottom-left {
+                content: element(footer);
+                repeat: page;
+                width: 100%;
+            }
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            font-size: 11pt;
+            line-height: 1.4;
+            color: #000;
+            margin: 0;
+            padding: 0;
+        }
+
+        #header {
+            position: running(header);
+            margin-top: 0;
+            padding-top: 0.8cm;
+            width: 100%;
+            vertical-align: top;
+            font-size: 9pt;
+            line-height: 1.6;
+        }
+
+        .header-container {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            width: 100%;
+        }
+
+        .header-row-1 {
+            display: flex;
+            width: 100%;
+            gap: 10px;
+            border-bottom: 2px solid #000;
+            padding-bottom: 12px;
+            margin-bottom: 8px;
+        }
+
+        .header-row-1-left {
+            flex: 0 0 50%;
+            width: 50%;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+
+        .header-row-1-right {
+            flex: 0 0 50%;
+            width: 50%;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .header-title {
+            font-size: 14pt;
+            font-weight: bold;
+            text-transform: uppercase;
+            margin-bottom: 5px;
+        }
+
+        .header-company-name {
+            font-size: 10pt;
+        }
+
+        .header-secondary-name {
+            font-size: 10pt;
+            margin-bottom: -1px;
+        }
+
+        .header-contact-line {
+            font-size: 9pt;
+            margin-bottom: -1px;
+        }
+
+        .header-logo {
+            max-width: 150px;
+        }
+
+        .header-request-number {
+            font-size: 10pt;
+            margin-bottom: -5px;
+        }
+
+        .header-request-date {
+            font-size: 9pt;
+        }
+
+        .header-row-2 {
+            width: 100%;
+            margin-top: 5px;
+        }
+
+        .header-supplier-info {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            margin-top: 5px;
+        }
+
+        .lines-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 10px;
+            border-top: 1px solid #ccc;
+        }
+
+        .lines-table th {
+            background-color: #f5f5f5;
+            border: 1px solid #ccc;
+            padding: 10px;
+            text-align: left;
+            font-weight: bold;
+            font-size: 8pt;
+        }
+
+        .lines-table thead th {
+            border-top: 1px solid #ccc;
+        }
+
+        .lines-table td {
+            border: 1px solid #ccc;
+            padding: 10px;
+            font-size: 8pt;
+        }
+
+        .lines-table tr:nth-child(even) {
+            background-color: #fafafa;
+        }
+
+        .text-right {
+            text-align: right;
+        }
+
+        .text-center {
+            text-align: center;
+        }
+
+        .totals-wrapper {
+            display: flex;
+            gap: 0px;
+            margin-bottom: 30px;
+            align-items: stretch;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        .totals-left {
+            flex: 1 1 55%;
+            min-width: 0;
+            display: flex;
+            align-items: stretch;
+            box-sizing: border-box;
+        }
+
+        .totals-center {
+            flex: 0 0 5%;
+            min-width: 0;
+            box-sizing: border-box;
+        }
+
+        .totals-right {
+            flex: 1 1 40%;
+            min-width: 0;
+            display: flex;
+            align-items: stretch;
+            box-sizing: border-box;
+        }
+
+        .amount-in-words {
+            width: 100%;
+            padding: 10px;
+            background-color: #f9f9f9;
+            border: 1px solid #ccc;
+            font-size: 10pt;
+            font-style: italic;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+
+        .amount-in-words strong {
+            font-weight: bold;
+            font-style: normal;
+        }
+
+        .totals {
+            width: 100%;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+
+        .totals table {
+            width: 100%;
+            border-collapse: collapse;
+            height: 100%;
+            border: none;
+            box-sizing: border-box;
+            table-layout: fixed;
+        }
+
+        .totals td {
+            padding: 6px 5px;
+            word-wrap: break-word;
+            overflow: hidden;
+            font-size: 9pt;
+        }
+
+        .totals td:first-child {
+            text-align: left;
+            width: 33.33%;
+        }
+
+        .totals td:last-child {
+            text-align: right;
+            width: 66.66%;
+            font-weight: 500;
+        }
+
+        .totals .total-separator {
+            border: none;
+            line-height: 0;
+            width: 100%;
+        }
+
+        .totals .total-separator td {
+            border: none;
+            position: relative;
+        }
+
+        .totals .total-separator td::before {
+            content: '';
+            display: block;
+            border-top: 1px dashed #000000;
+            margin: 10px 0;
+            width: 100%;
+        }
+
+        .totals .total-row {
+            font-weight: bold;
+        }
+
+        .totals .total-row td {
+            padding-top: 10px;
+            padding-bottom: 6px;
+            font-weight: bold;
+            font-size: 12pt;
+        }
+
+        .notes {
+            margin-top: 30px;
+            padding: 10px;
+            background-color: #f9f9f9;
+            border: 1px solid #ccc;
+            font-size: 10pt;
+        }
+
+        .notes h3 {
+            font-size: 12pt;
+            font-weight: bold;
+            margin-bottom: 10px;
+        }
+
+        #footer {
+            position: running(footer);
+            margin-bottom: 0.5cm;
+            width: 100%;
+        }
+
+        .footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 20px;
+        }
+
+        .footer-left {
+            flex: 0 0 90%;
+            width: 90%;
+            font-size: 8pt;
+            line-height: 1.4;
+        }
+
+        .footer-right {
+            flex: 0 0 10%;
+            width: 10%;
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            font-size: 9pt;
+            color: #666;
+        }
+
+        .page-number::before {
+            content: counter(page);
+        }
+
+        .total-pages::before {
+            content: counter(pages);
+        }
+
+        .footer-info {
+            margin: 2px 0;
+        }
+
+        .info-section {
+            margin-bottom: 20px;
+        }
+
+        .info-section h3 {
+            font-size: 12pt;
+            font-weight: bold;
+            margin-bottom: 10px;
+            border-bottom: 1px solid #ccc;
+            padding-bottom: 5px;
+        }
+
+        .info-section p {
+            margin: 5px 0;
+            font-size: 10pt;
+        }
+    </style>
+</head>
+
+<body>
+    {% load humanize %}
+    <!-- Header with 3 main rows -->
+    <div id="header">
+        <div class="header-container">
+            <!-- Row 1: 2 columns (50% each) -->
+            <div class="header-row-1">
+                <!-- Left column: Document info -->
+                <div class="header-row-1-left">
+                    <div class="header-title">DEMANDE DE PAIEMENT</div>
+                    <div class="header-company-name">{{ company.company_name|default:"Entreprise" }}</div>
+                    {% if company.secondary_name %}
+                    <div class="header-secondary-name">{{ company.secondary_name }}</div>
+                    {% endif %}
+                    <div class="header-contact-line">
+                        Tél: {{ company.phone|default:"-" }} - Fax: {{ company.fax|default:"-" }}
+                    </div>
+                    <div class="header-contact-line">Email: {{ company.email|default:"-" }}</div>
+                    <div class="header-contact-line">SiteWeb: {{ company.website|default:"-" }}</div>
+                </div>
+                <!-- Right column: 3 rows (logo, request number, date) -->
+                <div class="header-row-1-right">
+                    {% if company.logo %}
+                    <div>
+                        <img src="{{ logo_data_uri }}" alt="Logo" class="header-logo">
+                    </div>
+                    {% endif %}
+                    <div class="header-request-number">
+                        <strong>DEMANDE DE PAIEMENT</strong> 
+                        {{ payment_request.request_number|default:payment_request.reference|default:"DRAFT" }}
+                    </div>
+                    <div class="header-request-date">
+                        <strong>Date:</strong> {{ payment_request.date|date:"d/m/Y" }}
+                    </div>
+                </div>
+            </div>
+
+            <!-- Row 2: Supplier info (100% width) -->
+            <div class="header-row-2">
+                <div style="margin-top: 10px;"><span style="font-size: 10pt; font-weight: bold;"> FOURNISSEUR:</span><span style="font-size: 10pt;"> {{ supplier.name|default:"-" }}</span></div>
+                {% if supplier.address %}
+                <div><strong>Adresse: </strong>{{ supplier.address|linebreaksbr }}</div>
+                {% endif %}
+                <div>
+                    {% if supplier.rc %}<strong>RC:</strong> {{ supplier.rc }}{% if supplier.nif or supplier.nis or supplier.art %} | {% endif %}{% endif %}
+                    {% if supplier.nif %}<strong>NIF:</strong> {{ supplier.nif }}{% if supplier.nis or supplier.art %} | {% endif %}{% endif %}
+                    {% if supplier.nis %}<strong>NIS:</strong> {{ supplier.nis }}{% if supplier.art %} | {% endif %}{% endif %}
+                    {% if supplier.art %}<strong>ART:</strong> {{ supplier.art }}{% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Footer that repeats on every page -->
+    <div id="footer">
+        <div class="footer">
+            <div class="footer-left">
+                <div class="footer-info">
+                    {% if company.address %}{{ company.address|linebreaksbr }} | {% endif %}
+                    {% if company.rib %}COMPTE BANCAIRE {{ company.bank_name }} RIB : {{ company.rib }} {% endif %} <br>
+                    {% if company.capital %} CAPITAL DE {{ company.capital|intcomma }} | {% endif %}
+                    {% if company.rc %} RC : {{ company.rc }} | {% endif %}
+                    {% if company.ai %} AI : {{ company.ai }} | {% endif %}
+                    {% if company.nif %} NIF : {{ company.nif }} | {% endif %}
+                    {% if company.nis %} NIS : {{ company.nis }} {% endif %}
+                </div>
+            </div>
+            <div class="footer-right">
+                <div>Page <span class="page-number"></span> / <span class="total-pages"></span></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main content area -->
+    <div>
+        <!-- Payment Information -->
+        <div class="info-section">
+            <h3>Informations de paiement</h3>
+            <p><strong>Mode de règlement:</strong> {{ payment_request.get_mode_de_reglement_display }}</p>
+            <p><strong>Créé par:</strong> {{ creator.get_full_name|default:creator.username }}</p>
+            <p><strong>Date de création:</strong> {{ payment_request.created_at|date:"d/m/Y" }}</p>
+        </div>
+
+        <!-- Invoice Attachments Table -->
+        {% if invoice_attachments %}
+        <div class="info-section">
+            <h3>Factures</h3>
+            <table class="lines-table">
+                <thead>
+                    <tr>
+                        <th style="width: 10%;">N°</th>
+                        <th style="width: 20%;">Numéro de facture</th>
+                        <th style="width: 40%;">Objet</th>
+                        <th style="width: 20%;" class="text-right">Montant (DA)</th>
+                        <th style="width: 10%;">Libellé</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for attachment in invoice_attachments %}
+                    <tr>
+                        <td class="text-center">{{ forloop.counter }}</td>
+                        <td>{{ attachment.invoice_number|default:"-" }}</td>
+                        <td>{{ attachment.object|default:"-" }}</td>
+                        <td class="text-right">{{ attachment.total|floatformat:2|default:"0.00" }}</td>
+                        <td>{{ attachment.label }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endif %}
+
+        <!-- Other Attachments -->
+        {% regroup attachments by is_invoice as attachments_by_type %}
+        {% for group in attachments_by_type %}
+        {% if not group.grouper %}
+        <div class="info-section">
+            <h3>Pièces jointes</h3>
+            <table class="lines-table">
+                <thead>
+                    <tr>
+                        <th style="width: 20%;">Libellé</th>
+                        <th style="width: 60%;">Fichier</th>
+                        <th style="width: 20%;">Date</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for attachment in group.list %}
+                    <tr>
+                        <td>{{ attachment.label }}</td>
+                        <td>{{ attachment.filename|default:"-" }}</td>
+                        <td>{{ attachment.uploaded_at|date:"d/m/Y" }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endif %}
+        {% endfor %}
+
+        <!-- Totals -->
+        <div class="totals-wrapper">
+            <div class="totals-left">
+                <div class="amount-in-words">
+                    <strong style="font-weight: bold;">Arrêté le présent bon de paiement à la somme de:</strong> {{ amount_in_words }}
+                </div>
+            </div>
+            <div class="totals-center">
+                
+            </div>
+            <div class="totals-right">
+                <div class="totals">
+                    <table>
+                        <tr class="total-separator">
+                            <td colspan="2"></td>
+                        </tr>
+                        <tr class="total-row">
+                            <td>Total TTC:</td>
+                            <td>{{ total_amount|floatformat:2 }} DA</td>
+                        </tr>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        {% if payment_request.notes %}
+        <div class="notes">
+            <h3>Notes:</h3>
+            <p>{{ payment_request.notes|linebreaks }}</p>
+        </div>
+        {% endif %}
+
+        {% if signatures %}
+        <div style="margin-top: 40px; page-break-inside: avoid;">
+            <div style="display: flex; justify-content: space-around; align-items: stretch; width: 100%; min-height: 120px;">
+                {% for signature in signatures %}
+                    <div style="text-align: center; flex: 1; padding-top: 0px; display: flex; flex-direction: column; {% if not forloop.last %}border-right: 0.5px dashed rgba(0, 0, 0, 1); padding-right: 10px; margin-right: 0px;{% endif %} {% if not forloop.first %}padding-left: 10px; margin-left: 0px;{% endif %}">
+                    <div style="flex: 1; padding-top: 5px; padding-bottom: 100px; min-width: 150px; display: flex; flex-direction: column; justify-content: flex-start;">
+                        <div style="font-weight: 400; font-size: 8pt; text-align: center;">{{ signature.label }}</div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+    </div>
+</body>
+
+</html>
+

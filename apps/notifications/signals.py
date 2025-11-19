@@ -68,7 +68,7 @@ def handle_approval_rejected(sender, instance, document, approver, reason, **kwa
 def connect_purchase_signals():
     """Connect to purchase app signals"""
     try:
-        from apps.purchase.models import PurchaseRequest, PurchaseOrder
+        from apps.purchase.models import PurchaseRequest, PurchaseOrder, PaymentRequest
         from django.db.models.signals import pre_save, post_save
         
         # Track status changes for Purchase Requests
@@ -104,6 +104,26 @@ def connect_purchase_signals():
         
         @receiver(post_save, sender=PurchaseOrder)
         def notify_order_status_change(sender, instance, created, **kwargs):
+            if not created and hasattr(instance, '_old_status'):
+                PurchaseNotificationService.notify_status_change(
+                    instance,
+                    instance._old_status,
+                    instance.status
+                )
+        
+        # Track status changes for Payment Requests
+        @receiver(pre_save, sender=PaymentRequest)
+        def track_payment_request_status(sender, instance, **kwargs):
+            if instance.pk:
+                try:
+                    old = PaymentRequest.objects.get(pk=instance.pk)
+                    if old.status != instance.status:
+                        instance._old_status = old.status
+                except PaymentRequest.DoesNotExist:
+                    pass
+        
+        @receiver(post_save, sender=PaymentRequest)
+        def notify_payment_request_status_change(sender, instance, created, **kwargs):
             if not created and hasattr(instance, '_old_status'):
                 PurchaseNotificationService.notify_status_change(
                     instance,
